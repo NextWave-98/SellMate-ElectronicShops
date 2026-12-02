@@ -54,7 +54,9 @@ jobs:
           key: ${{ secrets.CONTABO_SSH_KEY }}
           port: 22
           source: "electronicshops-dist.tar"
-          target: /tmp/
+          # Not /tmp: sticky /tmp refuses to overwrite an existing
+          # electronicshops-dist.tar owned by another user (Permission denied).
+          target: deploy-incoming/electronicshops
           overwrite: true
 
       - name: Publish on Contabo
@@ -67,10 +69,13 @@ jobs:
           script_stop: true
           script: |
             set -e
+            STAGE="$HOME/deploy-incoming/electronicshops"
             APP=/var/www/sellmate-electronicshops
+            test -f "$STAGE/electronicshops-dist.tar"
             mkdir -p "$APP"
-            rm -rf "$APP"/*
-            tar -xf /tmp/electronicshops-dist.tar -C "$APP"
+            find "$APP" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+            tar -xf "$STAGE/electronicshops-dist.tar" -C "$APP"
+            rm -f "$STAGE/electronicshops-dist.tar"
             chown -R www-data:www-data "$APP"
             grep -o '<title>[^<]*</title>' "$APP/index.html"
             curl -fsS -o /dev/null -w 'rental_system=%{http_code}\n' -H 'Host: rental.system.sellmate.lk' http://127.0.0.1/
