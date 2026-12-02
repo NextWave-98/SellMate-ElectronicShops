@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw, Undo2, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,11 +9,15 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { useAccounting } from '../../../hooks/useAccounting';
-import { money, todayISO, monthStart } from './shared';
+import { money, todayISO, selectStyle } from './shared';
+import AccountingQuickEntry from './AccountingQuickEntry';
 
 /** Journal entries: guided quick entry, manual double entry, POS sales import. */
 export default function AccountingJournalsPage() {
-  const { listAccounts, listJournals, getJournal, createJournal, voidJournal, syncSales } = useAccounting();
+  const { listAccounts, listJournals, getJournal, createJournal, voidJournal } = useAccounting();
+  const [searchParams] = useSearchParams();
+  const [filter, setFilter] = useState({ search: '', from: '', to: '', status: '' });
+  const [appliedFilter, setAppliedFilter] = useState(filter);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [journals, setJournals] = useState<any[]>([]);
 
@@ -23,14 +28,14 @@ export default function AccountingJournalsPage() {
   const [pagination, setPagination] = useState<any>(null);
   const [page, setPage] = useState(1);
   const loadJournals = useCallback(async (toPage = 1) => {
-    const res = await listJournals({ page: toPage, limit: 100 });
+    const res = await listJournals({ ...appliedFilter, page: toPage, limit: 50 });
     const payload: any = res?.data ?? [];
     // The endpoint now pages. Accept the plain array too, so the page still
     // works against a backend that has not been redeployed yet.
     setJournals(Array.isArray(payload) ? payload : (payload.rows ?? []));
     setPagination(Array.isArray(payload) ? null : (payload.pagination ?? null));
     setPage(toPage);
-  }, [listJournals]);
+  }, [listJournals, appliedFilter]);
 
   useEffect(() => { loadAccounts(); loadJournals(); }, [loadAccounts, loadJournals]);
 
@@ -38,23 +43,12 @@ export default function AccountingJournalsPage() {
   // ever asked it, so a journal was a row with a total and no way to see the
   // two sides that made it.
   const [detail, setDetail] = useState<any>(null);
-  const openDetail = async (id: string) => {
+  const openDetail = useCallback(async (id: string) => {
     const res = await getJournal(id);
     setDetail(res?.data ?? null);
-  };
-
-  // Guided quick entry
-  const [quick, setQuick] = useState<any>({ kind: 'SALE', moneyAccountId: '', categoryAccountId: '', amount: '', date: todayISO(), memo: '' });
-  const postQuick = async () => {
-    const amt = Number(quick.amount);
-    if (!amt || !quick.moneyAccountId || !quick.categoryAccountId) return;
-    const lines = quick.kind === 'SALE'
-      ? [{ accountId: quick.moneyAccountId, debit: amt, credit: 0 }, { accountId: quick.categoryAccountId, debit: 0, credit: amt }]
-      : [{ accountId: quick.categoryAccountId, debit: amt, credit: 0 }, { accountId: quick.moneyAccountId, debit: 0, credit: amt }];
-    const res = await createJournal({ entryDate: quick.date, memo: quick.memo || (quick.kind === 'SALE' ? 'Sale' : 'Expense'), lines });
-    if (res?.success || res?.status) { setQuick({ ...quick, amount: '', memo: '' }); loadJournals(); }
-  };
-  const importSales = async () => { await syncSales(monthStart(), todayISO()); loadJournals(); };
+  }, [getJournal]);
+  const entryId = searchParams.get('entry');
+  useEffect(() => { if (entryId) void openDetail(entryId); }, [entryId, openDetail]);
 
   // Manual journal entry
   const [showJ, setShowJ] = useState(false);
@@ -78,53 +72,36 @@ export default function AccountingJournalsPage() {
   return (
     <div className="space-y-3">
       <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={importSales} disabled={accounts.length === 0} title="Post this month's completed POS sales as a journal entry">Import POS sales</Button>
         <Button variant="outline" onClick={() => loadJournals(page)}><RefreshCw className="w-4 h-4 mr-1" /> Refresh</Button>
         <Button onClick={() => setShowJ(true)} disabled={accounts.length === 0}><Plus className="w-4 h-4 mr-1" /> New Entry</Button>
       </div>
 
-      {/* Guided quick entry   no debit/credit knowledge required */}
-      {accounts.length > 0 && (
-        <Card className="border-blue-200 bg-blue-50/40"><CardContent className="p-4 grid gap-3">
-          <p className="font-semibold text-sm text-blue-800">Quick Entry <span className="font-normal text-muted-foreground">  record a sale or expense in one step</span></p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
-            <div>
-              <Label>Type</Label>
-              <select className="block w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={quick.kind} onChange={(e) => setQuick({ ...quick, kind: e.target.value, categoryAccountId: '' })}>
-                <option value="SALE">Sale / Money In</option>
-                <option value="EXPENSE">Expense / Money Out</option>
-              </select>
-            </div>
-            <div>
-              <Label>Money (Cash/Bank)</Label>
-              <select className="block w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={quick.moneyAccountId} onChange={(e) => setQuick({ ...quick, moneyAccountId: e.target.value })}>
-                <option value="">Select</option>
-                {accounts.filter((a) => a.type === 'ASSET').map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <Label>{quick.kind === 'SALE' ? 'Income to' : 'Expense as'}</Label>
-              <select className="block w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={quick.categoryAccountId} onChange={(e) => setQuick({ ...quick, categoryAccountId: e.target.value })}>
-                <option value="">Select</option>
-                {accounts.filter((a) => a.type === (quick.kind === 'SALE' ? 'INCOME' : 'EXPENSE')).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
-              </select>
-            </div>
-            <div><Label>Amount (Rs)</Label><Input type="number" value={quick.amount} onChange={(e) => setQuick({ ...quick, amount: e.target.value })} /></div>
-            <div><Button className="w-full" onClick={postQuick} disabled={!quick.amount || !quick.moneyAccountId || !quick.categoryAccountId}>Post</Button></div>
-          </div>
-          <Input placeholder="Memo (optional)" value={quick.memo} onChange={(e) => setQuick({ ...quick, memo: e.target.value })} />
-        </CardContent></Card>
-      )}
+      {accounts.length > 0 && <AccountingQuickEntry accounts={accounts} onPosted={() => void loadJournals()} />}
+      <form className="grid items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => { event.preventDefault(); setAppliedFilter({ ...filter }); }}>
+        <label className="grid gap-1 text-sm">Journal search<Input value={filter.search} onChange={(event) => setFilter({ ...filter, search: event.target.value })} placeholder="Number or memo" /></label>
+        <label className="grid gap-1 text-sm">From<Input type="date" value={filter.from} onChange={(event) => setFilter({ ...filter, from: event.target.value })} /></label>
+        <label className="grid gap-1 text-sm">To<Input type="date" min={filter.from} value={filter.to} onChange={(event) => setFilter({ ...filter, to: event.target.value })} /></label>
+        <label className="grid gap-1 text-sm">Status<select className={selectStyle} value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })}><option value="">All statuses</option><option value="POSTED">Posted</option><option value="DRAFT">Draft</option><option value="VOID">Void</option></select></label>
+        <Button type="submit" variant="outline">Apply filters</Button>
+      </form>
       <Card><CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-xs text-muted-foreground"><tr>
-            <th className="p-3">No.</th><th className="p-3">Date</th><th className="p-3">Memo</th><th className="p-3 text-right">Amount</th><th className="p-3">Status</th><th className="p-3"></th>
+            <th className="p-3">No.</th><th className="p-3">Date</th><th className="p-3">Memo</th><th className="p-3">Source</th><th className="p-3 text-right">Amount</th><th className="p-3">Status</th><th className="p-3"></th>
           </tr></thead>
           <tbody>
             {journals.map((j) => (
               <tr key={j.id} className="border-t">
                 <td className="p-3 font-mono text-xs">{j.entryNo}</td><td className="p-3">{j.entryDate}</td>
-                <td className="p-3">{j.memo || ' '}</td><td className="p-3 text-right">{money(j.totalDebit)}</td>
+                <td className="p-3">{j.memo || '—'}</td>
+                <td className="p-3 text-xs text-muted-foreground">
+                  {j.referenceType ? (
+                    <span title={j.referenceId || ''}>
+                      {j.referenceType}{j.partyType ? ` · ${j.partyType}` : ''}
+                    </span>
+                  ) : '—'}
+                </td>
+                <td className="p-3 text-right">{money(j.totalDebit)}</td>
                 <td className="p-3"><Badge variant={j.status === 'POSTED' ? 'default' : 'outline'} className="text-[10px]">{j.status}</Badge></td>
                 <td className="p-3 text-right whitespace-nowrap">
                   <Button variant="ghost" size="sm" title="View lines" onClick={() => openDetail(j.id)}><Eye className="w-4 h-4 text-gray-500" /></Button>
@@ -133,7 +110,11 @@ export default function AccountingJournalsPage() {
                       variant="ghost"
                       size="sm"
                       title="Reverse   posts the opposite entry and keeps this one"
-                      onClick={async () => { await voidJournal(j.id); loadJournals(page); }}
+                      onClick={async () => {
+                        if (!window.confirm(`Reverse ${j.entryNo}? A reversing entry will be posted; the original stays visible.`)) return;
+                        await voidJournal(j.id);
+                        loadJournals(page);
+                      }}
                     >
                       <Undo2 className="w-4 h-4 text-red-600" />
                     </Button>
@@ -141,7 +122,7 @@ export default function AccountingJournalsPage() {
                 </td>
               </tr>
             ))}
-            {journals.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No journal entries.</td></tr>}
+            {journals.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">No journal entries.</td></tr>}
           </tbody>
         </table>
       </CardContent></Card>
@@ -165,12 +146,18 @@ export default function AccountingJournalsPage() {
           {detail && (
             <div className="space-y-3">
               {detail.memo && <p className="text-sm text-muted-foreground">{detail.memo}</p>}
+              {(detail.referenceType || detail.partyType) && (
+                <p className="text-xs text-muted-foreground">
+                  {detail.referenceType && <>Source: <span className="font-mono">{detail.referenceType}</span>{detail.referenceId ? ` (${String(detail.referenceId).slice(0, 8)}…)` : ''}</>}
+                  {detail.partyType && <> · Party: {detail.partyType}</>}
+                </p>
+              )}
               {detail.reversalOfId && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
                   This entry reverses another one.
                 </p>
               )}
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-sm">
                 <thead><tr className="text-xs text-muted-foreground text-left">
                   <th className="py-1">Account</th><th className="py-1">Description</th>
                   <th className="py-1 text-right">Debit</th><th className="py-1 text-right">Credit</th>
@@ -190,7 +177,7 @@ export default function AccountingJournalsPage() {
                     <td className="py-1 text-right">{money(detail.totalCredit)}</td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
             </div>
           )}
           <DialogFooter><Button variant="outline" onClick={() => setDetail(null)}>Close</Button></DialogFooter>

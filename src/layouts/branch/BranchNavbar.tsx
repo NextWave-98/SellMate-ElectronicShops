@@ -2,23 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import useBusinessProfile from '../../hooks/useBusinessProfile';
-import useCourier from '../../hooks/useCourier';
 
-import toast from 'react-hot-toast';
-import {
-  ShoppingCart,
-  Truck,
-  Maximize,
-  Minimize,
-  User,
-  Settings,
-  LogOut,
-  ChevronDown,
-  Menu,
-} from 'lucide-react';
+import { Maximize, Minimize, User, Settings, LogOut, ChevronDown, Menu } from 'lucide-react';
 import HeaderNotifications from '@/components/common/HeaderNotifications';
 import BranchSwitcher from '@/components/common/BranchSwitcher';
-import { usePermissions } from '../../hooks/usePermissions';
 
 interface BranchNavbarProps {
   onMobileMenuClick?: () => void;
@@ -26,7 +13,6 @@ interface BranchNavbarProps {
   isPosFullscreen?: boolean;
   onTogglePosFullscreen?: () => void;
 }
-import { CourierShipmentModal } from '@/components/courier/modals';
 
 const BranchNavbar = ({
   onMobileMenuClick,
@@ -35,26 +21,20 @@ const BranchNavbar = ({
   onTogglePosFullscreen,
 }: BranchNavbarProps) => {
   const { user, logout } = useAuth();
-  const { hasCourierAccess } = usePermissions();
-  const canQuickCourier = hasCourierAccess();
+
   const { branchCode } = useParams();
   const { businessData, loadBusinessProfile } = useBusinessProfile();
-  const { courierServices, fetchCourierServices, createCourierShipment } = useCourier();
 
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isBranchMenuOpen, setIsBranchMenuOpen] = useState(false);
-  const [showCourierModal, setShowCourierModal] = useState(false);
+
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadBusinessProfile();
   }, [loadBusinessProfile]);
-
-  useEffect(() => {
-    if (showCourierModal) fetchCourierServices();
-  }, [showCourierModal]);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -163,30 +143,11 @@ const BranchNavbar = ({
           </div>
         </div>
 
-  
         <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
 
           {/* Quick POS */}
-          <Link
-            to={`/${branchCode}/quick-pos`}
-            className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3.5 py-2 bg-[#1e3a8a]/90 hover:bg-[#162d6e] text-white text-xs font-semibold rounded-xl transition-colors shadow-[0_2px_10px_rgba(30,58,138,0.35)]"
-            title="Quick POS"
-          >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Quick PoS</span>
-          </Link>
 
           {/* Quick Courier — only when org has courier module */}
-          {canQuickCourier && (
-            <button
-              onClick={() => setShowCourierModal(true)}
-              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3.5 py-2 bg-emerald-600/90 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors shadow-[0_2px_10px_rgba(5,150,105,0.30)]"
-              title="Quick Courier"
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Quick Courier</span>
-            </button>
-          )}
 
           {/* POS Fullscreen   only on POS routes; labeled so exit is obvious */}
           {isPosRoute ? (
@@ -291,20 +252,6 @@ const BranchNavbar = ({
       </div>
     </nav>
 
-    {canQuickCourier && showCourierModal && (
-      <CourierShipmentModal
-        onClose={() => setShowCourierModal(false)}
-        onSave={async (data) => {
-          const response = await createCourierShipment(data);
-          if (!response?.success) {
-            toast.error(response?.message || 'Failed to create shipment');
-          }
-          return response;
-        }}
-        courierServices={courierServices}
-        variant="blue"
-      />
-    )}
   </>);
 };
 

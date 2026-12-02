@@ -8,7 +8,16 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { useAccounting, ACCOUNT_TYPES } from '../../../hooks/useAccounting';
-import { money, todayISO, monthStart } from './shared';
+import { accountKind, money, todayISO, monthStart, selectStyle } from './shared';
+import { AccountingField } from './AccountingFields';
+
+function AccountKindField({ type, value, onChange }: { type: string; value: string; onChange: (value: string) => void }) {
+  if (type !== 'ASSET' && type !== 'EXPENSE') return null;
+  return <AccountingField label="Account purpose"><select className={selectStyle} value={value} onChange={(event) => onChange(event.target.value)}>
+    <option value="">{type === 'ASSET' ? 'Other asset' : 'Operating expense'}</option>
+    {type === 'ASSET' ? <><option value="CASH">Cash / drawer</option><option value="BANK">Bank account</option><option value="CLEARING">Provider clearing</option></> : <option value="DIRECT_COST">Direct cost / COGS</option>}
+  </select></AccountingField>;
+}
 
 /** Chart of accounts + ledger drill-down. */
 export default function AccountingAccountsPage() {
@@ -32,11 +41,11 @@ export default function AccountingAccountsPage() {
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
 
   const [showAcc, setShowAcc] = useState(false);
-  const [accForm, setAccForm] = useState<any>({ code: '', name: '', type: 'ASSET', openingBalance: 0 });
+  const [accForm, setAccForm] = useState<any>({ code: '', name: '', type: 'ASSET', accountKind: '', openingBalance: 0 });
   const submitAccount = async () => {
     if (!accForm.code || !accForm.name) return;
-    const res = await createAccount({ ...accForm, openingBalance: Number(accForm.openingBalance) || 0 });
-    if (res?.success || res?.status) { setShowAcc(false); setAccForm({ code: '', name: '', type: 'ASSET', openingBalance: 0 }); loadAccounts(); }
+    const res = await createAccount({ ...accForm, accountKind: accForm.accountKind || null, openingBalance: Number(accForm.openingBalance) || 0 });
+    if (res?.success || res?.status) { setShowAcc(false); setAccForm({ code: '', name: '', type: 'ASSET', accountKind: '', openingBalance: 0 }); loadAccounts(); }
   };
   const seed = async () => { await seedChart(); loadAccounts(); };
 
@@ -51,6 +60,7 @@ export default function AccountingAccountsPage() {
       openingBalance: Number(editing.openingBalance) || 0,
     };
     if (editing.type !== editing._originalType) patch.type = editing.type;
+    if (editing.accountKind !== editing._originalKind) patch.accountKind = editing.accountKind || null;
     const res = await updateAccount(editing.id, patch);
     if (res?.success || res?.status) { setEditing(null); loadAccounts(); }
   };
@@ -98,12 +108,12 @@ export default function AccountingAccountsPage() {
           <Zap className={`w-4 h-4 shrink-0 ${autoPost.enabled ? 'text-green-600' : 'text-gray-400'}`} />
           <div className="flex-1 text-sm">
             <p className="font-medium">
-              {autoPost.enabled ? 'Sales post to the ledger as they happen' : 'Sales are not posted automatically'}
+              {autoPost.enabled ? 'Operations post to the ledger as they happen' : 'Auto-post to ledger is off'}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {autoPost.enabled
-                ? 'Each completed sale writes its own entry: money in, revenue, tax, and the cost of what was sold.'
-                : 'Switch on to have each sale post its own entry. Existing sales are left exactly as they are.'}
+                ? 'New sales, jobsheet receipts, stock movements, supplier payments and supported expenses post automatically.'
+                : 'Switch on to post new operations. Use Transaction Mapping to review historical or unposted records.'}
             </p>
           </div>
           <Button size="sm" variant={autoPost.enabled ? 'outline' : 'default'} onClick={toggleAutoPost}>
@@ -115,7 +125,7 @@ export default function AccountingAccountsPage() {
       <div className="flex justify-between items-center flex-wrap gap-2">
         <p className="text-sm text-muted-foreground">{accounts.length} accounts</p>
         <div className="flex gap-2">
-          {accounts.length === 0 && <Button variant="outline" onClick={seed}>Seed default chart</Button>}
+          <Button variant="outline" onClick={seed}>{accounts.length === 0 ? 'Seed default chart' : 'Add missing defaults'}</Button>
           <Button variant="outline" onClick={loadAccounts}><RefreshCw className="w-4 h-4 mr-1" /> Refresh</Button>
           <Button onClick={() => setShowAcc(true)}><Plus className="w-4 h-4 mr-1" /> New Account</Button>
         </div>
@@ -127,13 +137,13 @@ export default function AccountingAccountsPage() {
           </tr></thead>
           <tbody>
             {accounts.map((a) => (
-              <tr key={a.id} className="border-t"><td className="p-3 font-mono text-xs"><button className="text-blue-600 underline" onClick={() => openLedger(a)}>{a.code}</button></td><td className="p-3">{a.name}</td>
-                <td className="p-3"><Badge variant="outline" className="text-[10px]">{a.type}</Badge></td>
+              <tr key={a.id} className="border-t"><td className="p-3 font-mono text-xs"><button className="text-orange-600 underline" onClick={() => openLedger(a)}>{a.code}</button></td><td className="p-3">{a.name}</td>
+                <td className="p-3"><Badge variant="outline" className="text-[10px]">{accountKind(a) ?? a.type}</Badge></td>
                 <td className="p-3 text-right">{money(a.openingBalance)}</td>
                 <td className="p-3">
                   <div className="flex items-center gap-2">
                     <button onClick={() => toggleAccount(a)} className={`text-xs px-2 py-0.5 rounded ${a.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>{a.isActive ? 'Active' : 'Inactive'}</button>
-                    <button title="Edit account" onClick={() => setEditing({ ...a, _originalType: a.type })} className="text-gray-400 hover:text-gray-700">
+                    <button title="Edit account" onClick={() => setEditing({ ...a, _originalType: a.type, _originalKind: a.accountKind })} className="text-gray-400 hover:text-gray-700">
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -150,16 +160,17 @@ export default function AccountingAccountsPage() {
           <DialogHeader><DialogTitle>New Account</DialogTitle></DialogHeader>
           <div className="grid gap-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Code *</Label><Input value={accForm.code} onChange={(e) => setAccForm({ ...accForm, code: e.target.value })} /></div>
+              <AccountingField label="Account code"><Input value={accForm.code} onChange={(e) => setAccForm({ ...accForm, code: e.target.value })} /></AccountingField>
               <div>
-                <Label>Type</Label>
-                <select className="block w-full h-10 rounded-md border border-input bg-background px-3 text-sm" value={accForm.type} onChange={(e) => setAccForm({ ...accForm, type: e.target.value })}>
+                <Label htmlFor="new-account-type">Type</Label>
+                <select id="new-account-type" className="block w-full h-10 rounded-md border border-input bg-background px-3 text-sm" value={accForm.type} onChange={(e) => setAccForm({ ...accForm, type: e.target.value, accountKind: '' })}>
                   {ACCOUNT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
               </div>
             </div>
-            <div><Label>Name *</Label><Input value={accForm.name} onChange={(e) => setAccForm({ ...accForm, name: e.target.value })} /></div>
-            <div><Label>Opening Balance</Label><Input type="number" value={accForm.openingBalance} onChange={(e) => setAccForm({ ...accForm, openingBalance: e.target.value })} /></div>
+            <AccountingField label="Account name"><Input value={accForm.name} onChange={(e) => setAccForm({ ...accForm, name: e.target.value })} /></AccountingField>
+            <AccountKindField type={accForm.type} value={accForm.accountKind} onChange={(value) => setAccForm({ ...accForm, accountKind: value })} />
+            <div><Label htmlFor="new-account-opening">Opening Balance</Label><Input id="new-account-opening" type="number" step="0.01" value={accForm.openingBalance} onChange={(e) => setAccForm({ ...accForm, openingBalance: e.target.value })} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAcc(false)}>Cancel</Button>
@@ -175,22 +186,24 @@ export default function AccountingAccountsPage() {
           {editing && (
             <div className="grid gap-3">
               <div className="grid grid-cols-2 gap-3">
-                <div><Label>Code</Label><Input value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} /></div>
+                <div><Label htmlFor="edit-account-code">Code</Label><Input id="edit-account-code" value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} /></div>
                 <div>
-                  <Label>Type</Label>
+                  <Label htmlFor="edit-account-type">Type</Label>
                   <select
+                    id="edit-account-type"
                     className="block w-full h-10 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
                     value={editing.type}
-                    onChange={(e) => setEditing({ ...editing, type: e.target.value })}
+                    onChange={(e) => setEditing({ ...editing, type: e.target.value, accountKind: null })}
                   >
                     {ACCOUNT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                   </select>
                 </div>
               </div>
-              <div><Label>Name</Label><Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+              <div><Label htmlFor="edit-account-name">Name</Label><Input id="edit-account-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+              <AccountKindField type={editing.type} value={editing.accountKind ?? accountKind(editing) ?? ''} onChange={(value) => setEditing({ ...editing, accountKind: value })} />
               <div>
-                <Label>Opening Balance</Label>
-                <Input type="number" value={editing.openingBalance ?? 0} onChange={(e) => setEditing({ ...editing, openingBalance: e.target.value })} />
+                <Label htmlFor="edit-account-opening">Opening Balance</Label>
+                <Input id="edit-account-opening" type="number" step="0.01" value={editing.openingBalance ?? 0} onChange={(e) => setEditing({ ...editing, openingBalance: e.target.value })} />
               </div>
               <p className="text-xs text-muted-foreground">
                 Changing the type is refused once the account has posted entries   every
@@ -212,12 +225,12 @@ export default function AccountingAccountsPage() {
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Ledger   {ledger?.account?.code} {ledger?.account?.name}</DialogTitle></DialogHeader>
           <div className="flex items-end gap-2 flex-wrap">
-            <div><Label className="text-xs">From</Label><Input type="date" value={lFrom} onChange={(e) => setLFrom(e.target.value)} className="h-9" /></div>
-            <div><Label className="text-xs">To</Label><Input type="date" value={lTo} onChange={(e) => setLTo(e.target.value)} className="h-9" /></div>
+            <div><Label className="text-xs" htmlFor="account-ledger-from">From</Label><Input id="account-ledger-from" type="date" value={lFrom} onChange={(e) => setLFrom(e.target.value)} className="h-9" /></div>
+            <div><Label className="text-xs" htmlFor="account-ledger-to">To</Label><Input id="account-ledger-to" type="date" value={lTo} onChange={(e) => setLTo(e.target.value)} className="h-9" /></div>
             <Button size="sm" variant="outline" onClick={() => ledgerAccount && loadLedger(ledgerAccount, lFrom, lTo)}>Apply</Button>
           </div>
           {ledger && (
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-sm">
               <thead><tr className="text-xs text-muted-foreground text-left"><th className="py-1">Date</th><th className="py-1">Entry</th><th className="py-1 text-right">Debit</th><th className="py-1 text-right">Credit</th><th className="py-1 text-right">Balance</th></tr></thead>
               <tbody>
                 <tr className="text-xs text-muted-foreground">
@@ -238,7 +251,7 @@ export default function AccountingAccountsPage() {
                   </tr>
                 )}
               </tbody>
-            </table>
+            </table></div>
           )}
           <DialogFooter><Button variant="outline" onClick={() => setLedger(null)}>Close</Button></DialogFooter>
         </DialogContent>

@@ -13,6 +13,62 @@ export interface BiometricPolicy {
   enforceCheckIn: boolean;
   enforceCheckOut: boolean;
   maxRetries: number;
+  /** Whether the signed-in user has a staff profile at all. */
+  hasStaffProfile?: boolean;
+  faceEnrolled?: boolean;
+  deviceRegistered?: boolean;
+  pinSet?: boolean;
+  /** False when something below would block a check-in. */
+  readyToCheckIn?: boolean;
+  /** e.g. ['no_device_registered', 'face_not_enrolled'] */
+  blockers?: string[];
+}
+
+export interface StaffReadinessRow {
+  staffId: string;
+  staffCode: string | null;
+  name: string;
+  faceEnrolled: boolean;
+  enrolledAt: string | null;
+  deviceRegistered: boolean;
+  deviceCount: number;
+  pinSet: boolean;
+  readyToCheckIn: boolean;
+  blockers: string[];
+}
+
+export interface RolloutReadiness {
+  settings: { enabled: boolean; enforceCheckIn: boolean; enforceCheckOut: boolean };
+  totals: {
+    staff: number;
+    ready: number;
+    blocked: number;
+    faceEnrolled: number;
+    deviceRegistered: number;
+  };
+  staff: StaffReadinessRow[];
+}
+
+/** Who can actually clock in   enrolment alone is not enough. */
+export async function getRolloutReadiness(): Promise<RolloutReadiness> {
+  const res = await axios.get(`${BASE_URL}/attendance/biometric/readiness`, {
+    headers: authHeaders(),
+    withCredentials: true,
+  });
+  return res.data?.data ?? res.data;
+}
+
+/** Register a device for a staff member (admin action). */
+export async function registerStaffDevice(
+  staffId: string,
+  data: { deviceName: string; deviceFingerprint: string; deviceType?: string },
+): Promise<unknown> {
+  const res = await axios.post(
+    `${BASE_URL}/attendance/staff/${staffId}/devices/register`,
+    data,
+    { headers: authHeaders(), withCredentials: true },
+  );
+  return res.data;
 }
 
 export interface VerificationChallenge {

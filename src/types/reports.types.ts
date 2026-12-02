@@ -31,11 +31,13 @@ export const SalesView = {
 export type SalesView = (typeof SalesView)[keyof typeof SalesView];
 
 export const DateBasis = {
+  CREATED: 'created',
   UPDATED: 'updated',
   ACTIVITY: 'activity',
 } as const;
 
 export type DateBasis = (typeof DateBasis)[keyof typeof DateBasis];
+export const dateBasisLabels: Record<DateBasis, string> = { created: 'Created date', updated: 'Updated date', activity: 'Activity / accounting date' };
 
 export interface SalesReport {
   period: string;

@@ -1,3 +1,9 @@
+# SellMate Rental, Garage & Service Center
+
+Service operations frontend with blue branding and the current SellMate typography.
+
+See [workspace scope and verification](docs/SERVICE_WORKSPACE_AUDIT.md) for features, access rules, accounting integration limits and local commands.
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
@@ -71,5 +77,5 @@ export default defineConfig([
   },
 ])
 ```
-"# app" 
-"# GadgetChain-Manager" 
+"# app"
+"# GadgetChain-Manager"

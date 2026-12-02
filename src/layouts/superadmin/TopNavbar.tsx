@@ -1,13 +1,9 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Search, User, ChevronDown, Menu, X, LogOut, Settings, ShoppingCart, Truck, Maximize, Minimize } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import useCourier from '../../hooks/useCourier';
-import { CourierShipmentModal } from '../../components/courier/modals';
-import toast from 'react-hot-toast';
-import { usePermissions } from '../../hooks/usePermissions';
-import { PERMISSIONS } from '../../store/types';
+import { Search, User, ChevronDown, Menu, X, LogOut, Settings, Maximize, Minimize } from 'lucide-react';
+import { Link } from 'react-router-dom';
+
 import HeaderNotifications from '../../components/common/HeaderNotifications';
 import BranchSwitcher from '../../components/common/BranchSwitcher';
 
@@ -32,14 +28,9 @@ export default function TopNavbar({
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isBranchMenuOpen, setIsBranchMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showCourierModal, setShowCourierModal] = useState(false);
+
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
   const { logout, user } = useAuth();
-  const navigate = useNavigate();
-  const { courierServices, fetchCourierServices, createCourierShipment } = useCourier();
-  const { hasPermission, hasCourierAccess, isSuperAdmin } = usePermissions();
-  const canQuickPos = isSuperAdmin || hasPermission(PERMISSIONS.SALES_CREATE);
-  const canQuickCourier = hasCourierAccess();
 
   useEffect(() => {
     const syncBrowserFullscreen = () => setIsBrowserFullscreen(!!document.fullscreenElement);
@@ -120,16 +111,6 @@ export default function TopNavbar({
         <div className="flex items-center gap-1.5">
 
           {/* Quick POS */}
-          {canQuickPos && !isPosRoute && (
-            <button
-              onClick={() => navigate('/superadmin/quick-pos')}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-[#1e3a8a]/90 hover:bg-[#162d6e] text-white text-xs font-semibold rounded-xl transition-colors shadow-[0_2px_10px_rgba(30,58,138,0.25)]"
-              title="Quick POS"
-            >
-              <ShoppingCart className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Quick POS</span>
-            </button>
-          )}
 
           {isPosRoute ? (
             <button
@@ -157,16 +138,6 @@ export default function TopNavbar({
           )}
 
           {/* Quick Courier */}
-          {canQuickCourier && (
-            <button
-              onClick={() => { fetchCourierServices(); setShowCourierModal(true); }}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-600/90 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors shadow-[0_2px_10px_rgba(5,150,105,0.25)]"
-              title="Quick Courier"
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Quick Courier</span>
-            </button>
-          )}
 
           {/* Search   desktop */}
           <div className="relative hidden md:block">
@@ -301,20 +272,6 @@ export default function TopNavbar({
       )}
     </div>
 
-    {showCourierModal && (
-      <CourierShipmentModal
-        onClose={() => setShowCourierModal(false)}
-        onSave={async (data) => {
-          const response = await createCourierShipment(data);
-          if (!response?.success) {
-            toast.error(response?.message || 'Failed to create shipment');
-          }
-          return response;
-        }}
-        courierServices={courierServices}
-        variant="orange"
-      />
-    )}
   </>
   );
 }

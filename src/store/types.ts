@@ -164,7 +164,7 @@ export interface RoleCheckResult {
 }
 
 // Available permission modules (matching backend)
-export type PermissionModule = 
+export type PermissionModule =
   | 'users'
   | 'roles'
   | 'locations'
@@ -506,6 +506,21 @@ export const PERMISSIONS = {
   PAYROLL_MANAGE: 'payroll.manage',
   PAYROLL_RUN: 'payroll.run',
   PAYROLL_EXPORT: 'payroll.export',
+  LEAVE_VIEW: 'leave.view',
+  LEAVE_VIEW_OWN: 'leave.view_own',
+  LEAVE_VIEW_TEAM: 'leave.view_team',
+  LEAVE_CREATE: 'leave.create',
+  LEAVE_CREATE_OWN: 'leave.create_own',
+  LEAVE_EDIT: 'leave.edit',
+  LEAVE_CANCEL: 'leave.cancel',
+  LEAVE_APPROVE: 'leave.approve',
+  LEAVE_REJECT: 'leave.reject',
+  LEAVE_CONFIRM: 'leave.confirm',
+  LEAVE_MANAGE_TYPES: 'leave.manage_types',
+  LEAVE_MANAGE_POLICIES: 'leave.manage_policies',
+  LEAVE_MANAGE_ENTITLEMENTS: 'leave.manage_entitlements',
+  LEAVE_MANAGE_BALANCES: 'leave.manage_balances',
+  LEAVE_VIEW_REPORTS: 'leave.view_reports',
 } as const;
 
 // Role names matching backend
@@ -532,3 +547,16 @@ export const ROLE_HIERARCHY = {
 
 export type RoleName = typeof ROLE_NAMES[keyof typeof ROLE_NAMES];
 export type PermissionName = typeof PERMISSIONS[keyof typeof PERMISSIONS];
+
+export const LEAVE_MANAGEMENT_PERMISSIONS: string[] = [
+  PERMISSIONS.LEAVE_VIEW,
+  PERMISSIONS.LEAVE_VIEW_TEAM,
+  PERMISSIONS.LEAVE_APPROVE,
+  PERMISSIONS.LEAVE_REJECT,
+  PERMISSIONS.LEAVE_CONFIRM,
+  PERMISSIONS.LEAVE_MANAGE_TYPES,
+  PERMISSIONS.LEAVE_MANAGE_POLICIES,
+  PERMISSIONS.LEAVE_MANAGE_ENTITLEMENTS,
+  PERMISSIONS.LEAVE_MANAGE_BALANCES,
+  PERMISSIONS.LEAVE_VIEW_REPORTS,
+];

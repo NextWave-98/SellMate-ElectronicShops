@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiShield, FiZap } from 'react-icons/fi';
-import { glassCard } from '@/lib/glass';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, ArrowUpRight, CalendarDays, CarFront, Check, ShieldCheck, Wrench } from 'lucide-react';
+import { ServiceBrand } from './ServiceBrand';
+import './auth-service.css';
 
 interface AuthSplitLayoutProps {
   children: ReactNode;
@@ -10,113 +11,51 @@ interface AuthSplitLayoutProps {
   badge?: string;
 }
 
-const HIGHLIGHTS = [
-  'POS, stock & multi-branch electronics retail',
-  'Job sheets, warranty claims & repair tracking',
-  'Courier delivery & real-time sales analytics',
+const capabilities = [
+  { icon: CarFront, label: 'Rental management', detail: 'From booking to handover', className: 'service-auth-fleet' },
+  { icon: Wrench, label: 'Garage & services', detail: 'Every job, under control', className: 'service-auth-workshop' },
+  { icon: CalendarDays, label: 'One connected team', detail: 'People, schedules & finance', className: 'service-auth-team' },
 ];
 
 export function AuthSplitLayout({ children, title, subtitle, badge }: AuthSplitLayoutProps) {
-  const navigate = useNavigate();
-
-  return (
-    <div className="auth-split-screen grid h-[100dvh] max-h-[100dvh] overflow-hidden lg:grid-cols-2">
-      {/* Left   brand panel */}
-      <div className="relative hidden overflow-hidden lg:flex lg:flex-col">
-        <img
-          src="/login-hero-orange.webp"
-          alt=""
-          aria-hidden
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-orange-600/50 via-orange-500/60 to-white/30" />
-        <div className="absolute -left-20 top-1/4 h-72 w-72 rounded-full bg-white/20 blur-3xl" />
-        <div className="absolute -right-16 bottom-1/4 h-64 w-64 rounded-full bg-orange-300/30 blur-3xl" />
-
-        <div className="relative z-10 flex h-full flex-col justify-between p-10 xl:p-14">
-          <div>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/15 px-4 py-2 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/25"
-            >
-              <FiArrowLeft className="text-base" />
-              Back to Home
-            </button>
+  return <main className="service-auth-shell">
+    <aside className="service-auth-story" aria-label="About SellMate">
+      <div className="service-auth-glow service-auth-glow-one" aria-hidden="true" />
+      <div className="service-auth-glow service-auth-glow-two" aria-hidden="true" />
+      <div className="service-auth-grid" aria-hidden="true" />
+      <div className="service-auth-story-inner">
+        <Link to="/" className="service-auth-home"><ArrowLeft size={15} /> Back to home</Link>
+        <div className="service-auth-story-copy">
+          <span className="service-auth-eyebrow"><span /> YOUR OPERATIONS, IN MOTION</span>
+          <h2>More time for<br />the road ahead<span>.</span></h2>
+          <p>One place for your rentals, garage and service center. Keep every booking, every job and every team moving together.</p>
+          <div className="service-auth-visual" aria-hidden="true">
+            <div className="service-auth-orbit service-auth-orbit-one" />
+            <div className="service-auth-orbit service-auth-orbit-two" />
+            <div className="service-auth-hub"><CarFront size={44} strokeWidth={1.5} /><span>ALL CONNECTED</span></div>
+            {capabilities.map(({ icon: Icon, label, detail, className }) => <div key={label} className={`service-auth-floating-card ${className}`}>
+              <span className="service-auth-feature-icon"><Icon size={20} /></span>
+              <div><strong>{label}</strong><small>{detail}</small></div><Check size={14} className="service-auth-feature-check" />
+            </div>)}
           </div>
-
-          <div className="max-w-lg space-y-6">
-            {badge && (
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-4 py-1.5 text-xs font-bold tracking-wide text-white backdrop-blur-md">
-                <FiZap className="text-orange-100" />
-                {badge}
-              </span>
-            )}
-            <img src="/favicon2.png" alt="Sell Mate" className="h-14 w-auto drop-shadow-lg" />
-            <h2 className="text-4xl font-extrabold leading-tight text-white xl:text-5xl">
-              Run your electronics shop
-              <span className="block bg-gradient-to-r from-white to-orange-100 bg-clip-text text-transparent">
-                smarter with Sell Mate
-              </span>
-            </h2>
-            <p className="text-base leading-relaxed text-white/85 xl:text-lg">
-              Phones, laptops, accessories & repairs   POS, inventory, job sheets, warranty, and courier delivery in one platform built for electronics retailers.
-            </p>
-            <ul className="space-y-3">
-              {HIGHLIGHTS.map((item) => (
-                <li
-                  key={item}
-                  className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-white ${glassCard} !border-white/25 !bg-white/15 !backdrop-blur-md`}
-                >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-500/80 text-white shadow-sm">
-                    <FiShield className="text-xs" />
-                  </span>
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <p className="text-xs font-medium text-white/60">
-            © {new Date().getFullYear()} Sell Mate · Secured by <a href="https://www.nextwavessoftware.com" target="_blank" rel="noopener noreferrer" className="text-orange-600 hover:text-orange-700">NextWaves Software</a>
-          </p>
+          <div className="service-auth-benefits"><span><Check size={14} /> Rental & fleet</span><span><Check size={14} /> Garage & services</span><span><Check size={14} /> People & finance</span></div>
         </div>
+        <div className="service-auth-story-footer"><span>Built for your next chapter.</span><ShieldCheck size={16} /></div>
       </div>
-
-      {/* Right   form panel */}
-      <div className="auth-form-panel relative flex min-h-0 flex-col overflow-hidden bg-gradient-to-br from-orange-50 via-white to-orange-50/80">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-orange-200/40 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 -left-20 h-56 w-56 rounded-full bg-orange-100/60 blur-3xl" />
-
-        <div className="relative z-10 flex shrink-0 items-center justify-between px-5 pt-5 lg:hidden">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="inline-flex items-center gap-2 rounded-xl border border-orange-200/80 bg-white/70 px-3 py-2 text-sm font-semibold text-orange-700 backdrop-blur-sm"
-          >
-            <FiArrowLeft />
-            Home
-          </button>
-          <img src="/favicon2.png" alt="Sell Mate" className="h-10 w-auto" />
+    </aside>
+    <section className="service-auth-form-panel" aria-label="Sign in">
+      <div className="service-auth-mobile-nav"><Link to="/"><ArrowLeft size={16} /> Home</Link><span>RENTAL & SERVICES</span></div>
+      <div className="service-auth-form-wrap">
+        <Link to="/" className="service-auth-logo-link" aria-label="SellMate home"><ServiceBrand className="service-auth-logo" /></Link>
+        <div className="service-auth-login-card">
+          {badge && <span className="service-auth-form-badge"><ShieldCheck size={13} /> {badge}</span>}
+          <h1>{title}</h1>
+          <p className="service-auth-subtitle">{subtitle}</p>
+          {children}
         </div>
-
-        <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-5 py-4 sm:px-8">
-          <div
-            className={`w-full max-w-md ${glassCard} !rounded-3xl !border-orange-200/50 !bg-white/70 !p-6 !shadow-[0_24px_64px_rgba(234,88,12,0.12)] !backdrop-blur-2xl sm:!p-8`}
-          >
-            <div className="mb-6 text-center lg:text-left">
-              <div className="mb-4 hidden justify-center lg:flex">
-                <img src="/1.png" alt="Sell Mate" className="h-16 w-auto" />
-              </div>
-              <h1 className="text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
-                {title}
-              </h1>
-              <p className="mt-1.5 text-sm text-gray-600 sm:text-base">{subtitle}</p>
-            </div>
-            {children}
-          </div>
-        </div>
+        <p className="service-auth-security"><ShieldCheck size={14} /> Your workspace. Securely connected.</p>
       </div>
-    </div>
-  );
+      <footer className="service-auth-form-footer"><span>© {new Date().getFullYear()} SellMate</span><a href="https://www.nextwavessoftware.com" target="_blank" rel="noopener noreferrer">NextWaves Software <ArrowUpRight size={12} /></a></footer>
+    </section>
+  </main>;
 }
