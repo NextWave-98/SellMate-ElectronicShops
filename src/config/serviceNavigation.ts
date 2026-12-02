@@ -1,3 +1,4 @@
+import { adminBusinessMenu } from './businessNavigation';
 import { Car, Wrench, Droplets, CalendarDays, Truck, Users, Clock, Plane, Banknote, BookOpen, ClipboardList, Package, FileText, Building2, Shield, Bell, Settings2, LayoutDashboard, BaggageClaim, ArrowLeftRight, ListChecks, GraduationCap, CreditCard, Key, MessageSquare, Globe } from 'lucide-react';
 import type { IndustryFeature } from '../utils/industryFeatures';
 
@@ -36,5 +37,6 @@ export const adminServiceMenu = [
   { id: 'whatsapp-settings', label: 'WhatsApp Settings', path: '/superadmin/communication/whatsapp', icon: MessageSquare, section: 'admin' },
   { id: 'whatsapp-inbox', label: 'WhatsApp Inbox', path: '/superadmin/communication/whatsapp/inbox', icon: MessageSquare, section: 'admin' },
   { id: 'website', label: 'Website & CMS', path: '/superadmin/website', icon: Globe, section: 'admin' },
+  ...adminBusinessMenu,
   { id: 'profile', label: 'Business Settings', path: '/superadmin/profile', icon: Settings2, section: 'admin' },
 ];

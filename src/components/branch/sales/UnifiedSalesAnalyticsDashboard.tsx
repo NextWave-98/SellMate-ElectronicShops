@@ -1,3 +1,4 @@
+import { SERVICE_INTEGRATIONS } from '../../../config/integrations';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState, useCallback } from 'react';
 import { RefreshCw, DollarSign, ShoppingCart, Package, AlertCircle, TrendingUp, CreditCard, Eye, CheckSquare, Square, Layers, Download, Printer } from 'lucide-react';
@@ -283,6 +284,7 @@ export default function UnifiedSalesAnalyticsDashboard() {
 
   const loadCourier = useCallback(
     async (page: number, limit: number) => {
+      if (!SERVICE_INTEGRATIONS.courier) return;
       setCourierLoading(true);
       try {
         const filters: CourierShipmentsFilters = { ...buildDateArgs(), page, limit };
@@ -714,14 +716,14 @@ export default function UnifiedSalesAnalyticsDashboard() {
               </span>
             )}
           </TabsTrigger>
-          <TabsTrigger value="courier">
+          {SERVICE_INTEGRATIONS.courier && (<TabsTrigger value="courier">
             Courier Shipments(current branch)
             {courierTotal > 0 && (
               <span className="ml-1.5 text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full font-semibold">
                 {courierTotal}
               </span>
             )}
-          </TabsTrigger>
+          </TabsTrigger>)}
         </TabsList>
 
         {/* POS Tab */}
@@ -954,13 +956,13 @@ export default function UnifiedSalesAnalyticsDashboard() {
         </TabsContent>
 
         {/* Courier Tab */}
-        <TabsContent value="courier">
+        {SERVICE_INTEGRATIONS.courier && (<TabsContent value="courier">
           <Card>
             <CardHeader className="pb-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <CardTitle className="text-base font-semibold">
                   Courier Shipments
-                  {unifiedData?.courier && (
+                  {SERVICE_INTEGRATIONS.courier && unifiedData?.courier && (
                     <span className="ml-2 text-sm font-normal text-gray-500">
                         Revenue: {formatCurrency(unifiedData.courier.totalCharge)}
                     </span>
@@ -1091,7 +1093,7 @@ export default function UnifiedSalesAnalyticsDashboard() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+        </TabsContent>)}
       </Tabs>
 
       {/* ---- Sale Items Dialog ---- */}

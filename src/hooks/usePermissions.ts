@@ -1,3 +1,4 @@
+import { SERVICE_INTEGRATIONS } from '../config/integrations';
 /**
  * usePermissions Hook
  * React hook for checking permissions and roles in components
@@ -122,8 +123,8 @@ export const usePermissions = () => {
 
   /** Courier sidebar + WooCommerce + dashboard courier widgets share this gate */
   const hasCourierAccess = useCallback((): boolean => {
-    return isSuperAdmin || canAccessModule('couriers');
-  }, [isSuperAdmin, canAccessModule]);
+    return SERVICE_INTEGRATIONS.courier;
+  }, []);
 
   /**
    * Check if user can perform an action on a module

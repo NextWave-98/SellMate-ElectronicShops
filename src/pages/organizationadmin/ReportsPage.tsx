@@ -13,7 +13,6 @@ import {
   ClipboardList,
   PackageX,
   Settings2,
-  Truck,
   Store,
   ChevronDown,
   ChevronUp,
@@ -149,12 +148,6 @@ export default function ReportsPage() {
       label: "Total View",
       description: "All sales channels combined",
       icon: ReceiptText,
-    },
-    {
-      view: SalesView.COURIER,
-      label: "Courier Sales",
-      description: "Orders shipped via courier (COURIER channel)",
-      icon: Truck,
     },
     {
       view: SalesView.OFFLINE,

@@ -33,7 +33,7 @@ import { PERMISSIONS } from '../../store/types';
 type Supplier = ReturnType<typeof useSupplier>['suppliers'] extends (infer T)[] | undefined ? T : never;
 type PurchaseOrder = ReturnType<typeof usePurchaseOrder>['purchaseOrders'] extends (infer T)[] | undefined ? T : never;
 
-export default function SuppliersPage() {
+export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab?: 'suppliers' | 'orders' }) {
   const {
     canViewPurchaseOrderCosts,
     canAccessModule,
@@ -54,8 +54,10 @@ export default function SuppliersPage() {
   const [stats, setStats] = useState<SupplierStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'suppliers' | 'orders'>(
-    purchaseOrdersOnly ? 'orders' : 'suppliers'
+    purchaseOrdersOnly ? 'orders' : initialTab
   );
+
+  useEffect(() => { setActiveTab(purchaseOrdersOnly ? 'orders' : initialTab); }, [initialTab, purchaseOrdersOnly]);
 
   // Pagination states
   const [suppliersCurrentPage, setSuppliersCurrentPage] = useState(1);

@@ -11,6 +11,7 @@ import { accountKind, accountingDate, money, selectStyle } from './shared';
 import type { AccountingLocation, AccountingMethod, LedgerAccount } from './shared';
 
 const sourceLabels: Record<string, string> = {
+ SALE: 'Sale', SALE_PAYMENT: 'Customer collection', SALE_REFUND: 'Sale refund', SALE_CANCELLATION: 'Sale cancellation', POS_EXPENSE: 'Business expense', INSTALLMENT_INCOME: 'Installment interest / fees',
  JOBSHEET: 'Service income', JOB_PAYMENT: 'Service payment', GRN: 'Goods receipt', PO_RECEIVE: 'Direct PO receipt', SUPPLIER_PAYMENT: 'Supplier payment', SUPPLIER_RETURN: 'Supplier return', PRODUCT_USAGE: 'Stock usage',
 };
 const statusLabels: Record<string, string> = { READY: 'Unposted', REVIEW: 'Needs review', POSTED: 'Posted', REVERSED: 'Reversed' };

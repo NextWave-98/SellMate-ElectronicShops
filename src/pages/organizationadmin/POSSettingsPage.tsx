@@ -1,3 +1,4 @@
+import { SERVICE_INTEGRATIONS } from '../../config/integrations';
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Printer,
@@ -592,7 +593,7 @@ const POSSettingsPage: React.FC = () => {
               </label>
 
               {/* System-only courier stock adjustment toggle */}
-              <label className="flex items-center gap-4 cursor-pointer select-none">
+{SERVICE_INTEGRATIONS.courier && (              <label className="flex items-center gap-4 cursor-pointer select-none">
                 <div className="relative shrink-0">
                   <input
                     type="checkbox"
@@ -635,7 +636,7 @@ const POSSettingsPage: React.FC = () => {
                     </p>
                   </div>
                 </div>
-              </label>
+              </label>)}
 
               {/* Centralized inventory (shared central warehouse stock) */}
               <label className="flex items-center gap-4 cursor-pointer select-none">

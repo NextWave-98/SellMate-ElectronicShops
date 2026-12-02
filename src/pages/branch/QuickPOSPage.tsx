@@ -7045,7 +7045,7 @@ const QuickPOSPage: React.FC = () => {
               </li>
             </ul>
             <p className="text-xs text-gray-400 mt-3">
-              Courier, advance, and BNPL still use Checkout. Enter is reserved
+              Advance payments and BNPL use Checkout. Enter is reserved
               for the barcode scanner.
             </p>
           </div>
