@@ -50,4 +50,49 @@ Local mocked rental-account browser checks passed for supplier management, purch
 npm run dev
 npm run build
 npm run verify:service
+npm run verify:sellmate-fixes
 ```
+
+## SellMate frontend fixes synchronized — 2026-12-02
+
+Compared this workspace with the local `GadgetChain-Manager` frontend at commit `5d69085`. The comparison found 475 differing/reference-only source files, including branding, global product features and excluded integrations. Selected applicable business-tool fixes and their dependency contracts; this is not a wholesale replacement of the service application.
+
+| Area | Applied fixes |
+| --- | --- |
+| Refunds and exchanges | Use billed line values after discount/tax, preserve exact cents across partial returns, match duplicate products by sale-item ID, and reconcile older product-only refund records. |
+| POS and checkout | Remove invented `selling price × 0.7` cost from classic POS, use server-backed totals/tax/payment contracts, update accounting payment methods, used-stock requirements for services, scan/quantity controls and customer-prefill support. |
+| Barcode and search | Ignore IME composition/Unicode typing as barcode input; normalize multi-word product-name search. |
+| Stock and variants | Updated variant creation/batch handling, stock validation, adjustment/deletion confirmation and bulk actions. Branch catalog now includes products with no stock row at quantity zero. |
+| Staff controls | Added organization switches for hidden catalog cost, hidden drawer balances and disabled staff stock adjustments, with conservative defaults while the profile loads. Purchase-order cost access follows its own purchase-order permissions. |
+| Cash drawer and printing | Updated opening/closing denomination records and notes, date-range history, receipt printing, drawer opening integration and browser/customer-display support. |
+| Purchasing and suppliers | Updated purchase-order/GRN/payment/return API contracts, receiving flows, CSV import, voucher handling, supplier statements and debtor balances. Preserved the purchase-orders route's initial Orders tab. |
+| Branch scope | Updated token/session alignment on branch navigation, stale-route handling and retry cleanup to avoid a stuck spinner or reverting to an old branch. |
+| Communication and staff | Removed duplicated `/api` from communication-credential URLs; updated credential forms. Added technician flags and technician-only job assignment without replacing the garage customer-vehicle flow. |
+| Formatting | Current string/decimal money formatting displays full financial values; phone validation uses the current parsing library. Date-only formatting and tenant regional boundaries prevent browser timezone or prior-tenant settings from changing displayed values. Sri Lankan defaults remain LKR / Asia/Colombo. |
+
+The rental/service routes, blue theme, generated logo and animated login remain intact. Suppliers, inventory and POS remain available to rental businesses. Courier and WooCommerce remain excluded from menus, checkout, order filters and API requests. Pending cancellation review is now reachable from the shared business menus instead of leaving approval requests without a review screen.
+
+Validation:
+
+- Production Vite build passed.
+- `verify:service` passed for menus, permissions, routes and excluded integrations.
+- `verify:sellmate-fixes` passed for refund allocations, partial-refund cents, duplicate sale lines, IME scanning, multi-word search, tax/amount validation, exact currency and staff privacy/stock policies.
+- Local mocked-browser checks exercised rental dashboard, purchasing, stock, inventory, Quick POS product selection → customer → payment, order filters/invoice actions, staff POS settings and cash drawers. Staff balance masking and stock restrictions passed; excluded integration API calls and runtime errors were zero.
+- Full TypeScript diagnostics decreased from **544 before synchronization to 396 afterward**, with no new diagnostic messages. Legacy errors remain; the full type check does not yet pass.
+- Screenshots: `output/sellmate-sync-quick-pos.png`, `output/sellmate-sync-checkout.png`. File comparison and synchronization manifests are in `output/`.
+- No real sale, refund, stock adjustment, payroll run or production data migration was submitted. Physical printers/drawers, live gateway refunds, concurrent branch changes and real tenant datasets still require environment-specific testing.
+- The earlier accounting limitation still applies: rental/car-wash/towing operational payments are not automatically posted to the general ledger by this frontend synchronization.
+
+## Operations dashboard — 2026-12-02
+
+Replaced the navigation-only dashboard with an industry-specific operations view. Rental businesses see fleet availability, active bookings, utilization, maintenance alerts and recent bookings. Service centers see estimates, workshop status, service reminders and inventory alerts. Car washes see waiting/in-progress/ready vehicles, daily activity, memberships and recent jobs. Mixed businesses can see all applicable modules, with upcoming appointments and permitted business shortcuts alongside them.
+
+- Each summary and recent-record request requires the corresponding exact read permission and an allowed industry. Create/update/delete permissions alone do not fetch private summaries. Links and shortcuts also respect role permissions and organization feature switches. Suppliers, POS, purchasing, inventory and HR remain available when permitted.
+- Financial metrics additionally require accounting.read, reports.view or sales.read. Rental collections, approved estimate values and wash receipts retain separate labels/time windows; they are not combined into invented revenue/profit totals.
+- Job-sheet and inventory requests use the current location on branch routes. Existing rental, garage, wash, appointment and towing statistics APIs return organization-wide values; the dashboard explicitly labels that scope. Job sheets are omitted for industries rejected by their existing backend.
+- Loading, missing values, empty records and failed requests have distinct states. Refresh retries failed resources and advances the upcoming appointment window. Tenant, branch and permission changes clear prior summaries and ignore late responses from the previous scope.
+- Low-stock attention links now apply their status filter in the stock dashboard. Blue styling includes responsive KPI cards, queue indicators and a mobile layout.
+
+Validation: `verify:dashboard`, `verify:service`, `verify:sellmate-fixes`, targeted dashboard ESLint and the production build passed. Mocked Edge browser checks covered mixed/rental/garage/wash businesses, branch query parameters, create-only roles, hidden finance/suppliers, live permission revocation, error recovery after refresh and mobile overflow; no runtime errors occurred. Full TypeScript diagnostics remain at the existing 396, with no new diagnostic messages. Live tenant data and server-side access enforcement were not changed by this frontend work.
+
+Preview artifacts: `output/dashboard-rental.png`, `output/dashboard-rental-mobile.png`, `output/dashboard-service-center.png`, `output/dashboard-carwash.png` and `output/dashboard-all-services.png`.

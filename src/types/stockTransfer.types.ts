@@ -9,6 +9,8 @@ export interface StockReleaseItem {
     sku?: string;
     unitPrice: number;
   };
+  quantity?: number;
+  unitPrice?: number;
   requestedQuantity: number;
   releasedQuantity: number;
   unitCost: number;
@@ -17,8 +19,8 @@ export interface StockReleaseItem {
   serialNumber?: string;
   location?: string;
   notes?: string;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface StockRelease {
@@ -58,16 +60,7 @@ export interface StockRelease {
   releasedAt?: string;
   receivedAt?: string;
   notes?: string;
-  items?: Array<{
-    id: string;
-    productId: string;
-    product: {
-      name: string;
-      sku: string;
-    };
-    quantity: number;
-    unitPrice?: number;
-  }>;
+  items?: StockReleaseItem[];
   createdAt: string;
   updatedAt: string;
 }

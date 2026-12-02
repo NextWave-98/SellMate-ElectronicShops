@@ -1,5 +1,10 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatCurrency } from '@/utils/currency';
 import { useState, useEffect } from 'react';
 import { X, DollarSign, Loader2 } from 'lucide-react';
+import { confirmDialog } from '@/lib/confirm';
+import toast from 'react-hot-toast';
+import { useAccountingMethods } from '@/hooks/useAccountingMethods';
 
 interface AddPurchaseOrderPaymentModalProps {
   isOpen: boolean;
@@ -25,6 +30,7 @@ export interface PaymentFormData {
   supplierId: string;
   amount: number;
   paymentMethod: 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'MOBILE_PAYMENT' | 'CHECK' | 'OTHER';
+  accountingMethod?: string;
   paymentDate?: string;
   reference?: string;
   bankName?: string;
@@ -61,6 +67,7 @@ export default function AddPurchaseOrderPaymentModal({
     notes: '',
   });
   const [loading, setLoading] = useState(false);
+  const methods = useAccountingMethods(isOpen);
 
   // Helper to coerce API values (which may be strings) to numbers
   const toNumber = (v: number | string | undefined | null) => {
@@ -81,6 +88,7 @@ export default function AddPurchaseOrderPaymentModal({
         ...prev,
         purchaseOrderId: purchaseOrder.id,
         supplierId: purchaseOrder.supplierId || '',
+        accountingMethod: undefined,
         amount: dueNumeric > 0 ? dueNumeric : 0,
         paymentDate: new Date().toISOString().split('T')[0],
       }));
@@ -90,17 +98,17 @@ export default function AddPurchaseOrderPaymentModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!purchaseOrder) return;
-    
+
     if (formData.amount <= 0) {
-      alert('Payment amount must be greater than 0');
+      toast.error('Payment amount must be greater than 0');
       return;
     }
 
     if (formData.amount > dueNumeric) {
-      const confirmOverpayment = window.confirm(
-        `Payment amount (LKR ${formData.amount.toFixed(2)}) exceeds due amount (LKR ${toNumber(dueNumeric).toFixed(2)}). Do you want to proceed?`
+      const confirmOverpayment = await confirmDialog(
+        `Payment amount (${formatCurrency(formData.amount)}) exceeds due amount (${formatCurrency(dueNumeric)}). Do you want to proceed?`
       );
       if (!confirmOverpayment) return;
     }
@@ -140,15 +148,10 @@ export default function AddPurchaseOrderPaymentModal({
     }));
   };
 
-  const formatCurrency = (amount?: number | null) => {
-    const num = typeof amount === 'number' && !Number.isNaN(amount) ? amount : 0;
-    return `LKR ${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
-
   if (!isOpen || !purchaseOrder) return null;
 
   return (
- <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>    
+ <div className="glass-modal-overlay">
    <div className="glass-modal-panel max-w-2xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex items-center justify-between">
@@ -198,7 +201,7 @@ export default function AddPurchaseOrderPaymentModal({
           {/* Payment Amount */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Payment Amount (LKR) <span className="text-red-500">*</span>
+              Payment Amount ({getCurrencyCode()}) <span className="text-red-500">*</span>
             </label>
             <input
               type="number"
@@ -211,7 +214,7 @@ export default function AddPurchaseOrderPaymentModal({
               placeholder="0.00"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 text-lg font-semibold"
             />
-            
+
             {/* Quick Amount Buttons */}
             <div className="flex gap-2 mt-2">
               <button
@@ -284,8 +287,12 @@ export default function AddPurchaseOrderPaymentModal({
             </label>
             <select
               name="paymentMethod"
-              value={formData.paymentMethod}
-              onChange={handleChange}
+              value={formData.accountingMethod || formData.paymentMethod}
+              onChange={(event) => {
+                const code = event.target.value;
+                const builtin = PAYMENT_METHODS.some((method) => method.value === code);
+                setFormData((previous) => ({ ...previous, paymentMethod: builtin ? code as PaymentFormData['paymentMethod'] : 'BANK_TRANSFER', accountingMethod: builtin ? undefined : code }));
+              }}
               required
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
             >
@@ -294,6 +301,7 @@ export default function AddPurchaseOrderPaymentModal({
                   {method.label}
                 </option>
               ))}
+              {methods.filter((method) => !method.builtin && method.settlementMode === 'DIRECT').map((method) => <option key={method.code} value={method.code}>{method.name}</option>)}
             </select>
           </div>
 

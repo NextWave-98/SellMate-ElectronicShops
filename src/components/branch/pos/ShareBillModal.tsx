@@ -15,6 +15,50 @@ import useSales from "../../../hooks/useSales";
 
 export type ShareChannel = "EMAIL" | "SMS" | "WHATSAPP";
 
+/**
+ * Named window target for WhatsApp.
+ *
+ * Re-using the same name means the second and every later send lands in the tab
+ * the first send opened instead of piling up new ones. A browser can only find a
+ * window it was given a name for, so a WhatsApp Web tab the cashier opened by
+ * hand cannot be adopted   the first send from SellMate claims the tab, and
+ * everything after that reuses it.
+ */
+const WHATSAPP_WINDOW_NAME = "sellmate_whatsapp";
+
+/** What useFetch resolves with: the backend's `{ success, data, message }`. */
+interface ApiEnvelope<T> {
+  success?: boolean;
+  status?: boolean;
+  message?: string;
+  data?: T;
+}
+
+/**
+ * useFetch RESOLVES on a failed request instead of throwing, so the success flag
+ * has to be checked here or a failed send would be reported as a success.
+ */
+function unwrap<T>(res: unknown, failureMessage: string): T {
+  const envelope = (res ?? {}) as ApiEnvelope<T>;
+  if (envelope.success === false || envelope.status === false) {
+    throw new Error(envelope.message || failureMessage);
+  }
+  return (envelope.data ?? (res as T)) as T;
+}
+
+const errorMessage = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback;
+
+/** Result of POST /sales/pos/:id/send-bill. */
+interface SendBillResult {
+  channel: ShareChannel;
+  status: string;
+  url: string;
+  message: string;
+  waUrl?: string;
+  recipient?: string;
+}
+
 interface ShareInfo {
   token: string;
   url: string;
@@ -68,35 +112,40 @@ const ShareBillModal: React.FC<ShareBillModalProps> = ({
     if (!saleId) return;
     setLoading(true);
     try {
-      const res: any = await getBillShareLink(saleId);
-      // useFetch resolves (it does not throw) on a failed request, so the
-      // success flag has to be checked explicitly.
-      if (res?.success === false || res?.status === false) {
-        throw new Error(res?.message || "Could not create the bill link");
-      }
-      const data: ShareInfo | undefined = res?.data ?? res;
+      const data = unwrap<ShareInfo | undefined>(
+        await getBillShareLink(saleId),
+        "Could not create the bill link",
+      );
       if (!data?.url) throw new Error("No link returned");
       setInfo(data);
+      // The sale's saved customer details are the fallback when the POS form
+      // had none, so the WhatsApp/SMS recipient is filled in without typing.
       setEmail((prev) => prev || data.defaults?.email || "");
       setPhone((prev) => prev || data.defaults?.phone || "");
       // Land on the first channel the organization actually enabled.
       if (data.channels?.whatsapp) setChannel("WHATSAPP");
       else if (data.channels?.sms) setChannel("SMS");
       else if (data.channels?.email) setChannel("EMAIL");
-    } catch (err: any) {
-      toast.error(err?.message || "Could not create the bill link");
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not create the bill link"));
     } finally {
       setLoading(false);
     }
   }, [getBillShareLink, saleId]);
 
   useEffect(() => {
-    if (isOpen) {
-      setCopied(false);
-      load();
-    }
+    if (!isOpen) return;
+    setCopied(false);
+    setInfo(null);
+    // This modal stays mounted between sales (it is rendered as soon as a sale
+    // exists and only toggled with isOpen), so the recipient boxes must be reset
+    // to THIS sale's customer   otherwise the previous customer's number is
+    // still sitting there and `prev || default` in load() would keep it.
+    setEmail(customerEmail || "");
+    setPhone(customerPhone || "");
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, saleId]);
+  }, [isOpen, saleId, customerEmail, customerPhone]);
 
   const available = useMemo(
     () =>
@@ -134,25 +183,29 @@ const ShareBillModal: React.FC<ShareBillModalProps> = ({
     }
 
     // WhatsApp must open from the click itself, or the pop-up blocker eats it.
-    const waTab = channel === "WHATSAPP" ? window.open("", "_blank") : null;
+    // The named target reuses our own WhatsApp tab instead of opening a new one.
+    const waTab =
+      channel === "WHATSAPP" ? window.open("", WHATSAPP_WINDOW_NAME) : null;
 
     setSending(true);
     try {
-      const res: any = await sendBillLink(saleId, {
-        channel,
-        to: channel === "EMAIL" ? email.trim() : phone.trim(),
-      });
-      // useFetch resolves on failure too   surface the backend's message
-      // instead of reporting a send that never happened.
-      if (res?.success === false || res?.status === false) {
-        throw new Error(res?.message || "Could not send the bill");
-      }
-      const data = res?.data ?? res;
+      const data = unwrap<SendBillResult | undefined>(
+        await sendBillLink(saleId, {
+          channel,
+          to: channel === "EMAIL" ? email.trim() : phone.trim(),
+        }),
+        "Could not send the bill",
+      );
 
       if (channel === "WHATSAPP") {
         const target = data?.waUrl || info.waUrl;
-        if (waTab) waTab.location.href = target;
-        else window.open(target, "_blank", "noopener,noreferrer");
+        if (waTab) {
+          waTab.location.href = target;
+          waTab.focus();
+        } else {
+          // Pop-up blocked: still reuse the named tab rather than spawning one.
+          window.open(target, WHATSAPP_WINDOW_NAME)?.focus();
+        }
         toast.success("Opening WhatsApp");
         onClose();
         return;
@@ -160,9 +213,9 @@ const ShareBillModal: React.FC<ShareBillModalProps> = ({
 
       toast.success(channel === "SMS" ? "Bill sent by SMS" : "Bill emailed");
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       waTab?.close();
-      toast.error(err?.message || "Could not send the bill");
+      toast.error(errorMessage(err, "Could not send the bill"));
     } finally {
       setSending(false);
     }
@@ -291,7 +344,7 @@ const ShareBillModal: React.FC<ShareBillModalProps> = ({
                   )}
                   {channel === "WHATSAPP" && (
                     <p className="mt-2 text-[11px] text-gray-500">
-                      Opens WhatsApp with the message ready — you press send there.
+                      Opens WhatsApp with the message ready  you press send there.
                     </p>
                   )}
                 </div>

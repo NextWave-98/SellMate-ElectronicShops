@@ -1,3 +1,4 @@
+import { billedLineValues, returnedLineValue, returnedSaleQuantities } from "../../../utils/saleRefundValue";
 import React, { useMemo, useState } from "react";
 import { Loader2, RotateCcw, Search, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -7,9 +8,13 @@ import useSales from "../../../hooks/useSales";
 type RefundMethod = "CASH" | "CARD" | "BANK_TRANSFER";
 
 interface SaleLine {
+  /** sale_items.id - the same product can sit on several lines (one per IMEI). */
+  lineId: string;
   productId: string;
   name: string;
   quantity: number;
+  remainingQty: number;
+  returnedQty: number;
   unitPrice: number;
   lineTotal: number;
   isService?: boolean;
@@ -63,7 +68,7 @@ const mapLoadedSale = (raw: Record<string, unknown>): LoadedSale => {
   const nestedLocation = raw.location as { id?: string } | undefined;
   const nestedCustomer = raw.customer as { id?: string; name?: string; phone?: string } | undefined;
   const refunds = Array.isArray(raw.saleRefunds)
-    ? (raw.saleRefunds as Array<{ amount?: number }>)
+    ? (raw.saleRefunds as Array<{ amount?: number; refundItems?: Array<{ saleItemId?: string; productId?: string; quantity?: number }> }>)
     : [];
   const refundedAmount = refunds.reduce(
     (sum, refund) => sum + Number(refund.amount || 0),
@@ -75,16 +80,20 @@ const mapLoadedSale = (raw: Record<string, unknown>): LoadedSale => {
     : Array.isArray(raw.items)
       ? (raw.items as Array<Record<string, unknown>>)
       : [];
-  const items: SaleLine[] = itemsRaw.map((item) => {
+  const values = billedLineValues(raw, itemsRaw);
+  const returned = returnedSaleQuantities(itemsRaw, refunds);
+  const items: SaleLine[] = itemsRaw.map((item, idx) => {
     const quantity = Number(item.quantity || 0);
-    const unitPrice = Number(item.unitPrice ?? item.unit_price ?? 0);
     const product = (item.product as { id?: string; name?: string; isService?: boolean } | undefined) || {};
     return {
+      lineId: String(item.id || `line-${idx}`),
       productId: String(item.productId || item.product_id || product.id || ""),
       name: String(item.productName || item.product_name || product.name || "Item"),
       quantity,
-      unitPrice,
-      lineTotal: Number(item.subtotal ?? item.totalPrice ?? unitPrice * quantity),
+      returnedQty: returned.get(String(item.id)) || 0,
+      remainingQty: Math.max(0, Math.round((quantity - (returned.get(String(item.id)) || 0)) * 1000) / 1000),
+      unitPrice: quantity > 0 ? values[idx] / quantity : 0,
+      lineTotal: values[idx],
       isService: Boolean(product.isService ?? item.isService),
     };
   });
@@ -157,8 +166,8 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
         .map((item) => ({
           ...item,
           returnQty: Math.min(
-            item.quantity,
-            Math.max(0, Number(qtyByProduct[item.productId] || 0)),
+            item.remainingQty,
+            Math.max(0, Number(qtyByProduct[item.lineId] || 0)),
           ),
         }))
         .filter((item) => item.returnQty > 0),
@@ -168,8 +177,7 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
   const refundAmount = useMemo(() => {
     if (!sale) return 0;
     return selectedItems.reduce((sum, item) => {
-      const unit = item.quantity > 0 ? item.lineTotal / item.quantity : item.unitPrice;
-      return sum + unit * item.returnQty;
+      return sum + returnedLineValue(item.lineTotal, item.quantity, item.returnQty, item.returnedQty);
     }, 0);
   }, [sale, selectedItems]);
 
@@ -271,9 +279,13 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
     setSubmitting(true);
     try {
       const items = selectedItems
-        .filter((item) => !item.isService && item.productId)
+        // Services still need a ProductReturn audit row even though the
+        // backend correctly skips inventory restoration for them.
+        .filter((item) => item.productId)
         .map((item) => ({
           productId: item.productId,
+          // Name the exact line so the right IMEI / FIFO layers come back.
+          ...(item.lineId.startsWith("line-") ? {} : { saleItemId: item.lineId }),
           quantity: item.returnQty,
         }));
       const response = await createRefund(sale.id, {
@@ -305,7 +317,6 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={close}
     >
       <div
         className="w-full max-w-lg rounded-xl bg-white border border-gray-200 p-5 max-h-[85vh] overflow-y-auto"
@@ -329,6 +340,7 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
           <div className="relative flex-1">
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
             <input
+              data-testid="pos-return-query"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -343,9 +355,10 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
           </div>
           <button
             type="button"
+            data-testid="pos-return-find"
             onClick={() => void searchSales()}
             disabled={searching}
-            className="px-3 py-2 rounded-lg bg-[#1e3a8a] text-white text-sm font-semibold disabled:opacity-40"
+            className="px-3 py-2 rounded-lg bg-brand-orange text-white text-sm font-semibold disabled:opacity-40"
           >
             {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : "Find"}
           </button>
@@ -357,6 +370,7 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
               <li key={hit.id}>
                 <button
                   type="button"
+                  data-testid="pos-return-hit"
                   onClick={() => void loadSale(hit.id)}
                   className="w-full text-left px-3 py-2 hover:bg-gray-50"
                 >
@@ -401,7 +415,7 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
                 <ul className="space-y-2">
                   {sale.items.map((item) => (
                     <li
-                      key={item.productId || item.name}
+                      key={item.lineId}
                       className="flex items-center gap-2 text-sm"
                     >
                       <div className="min-w-0 flex-1">
@@ -409,21 +423,27 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
                           {item.name}
                         </p>
                         <p className="text-[11px] text-gray-500">
-                          Sold {item.quantity} · {formatCurrency(item.lineTotal)}
+                          Sold {item.quantity} · remaining {item.remainingQty} · billed {formatCurrency(item.lineTotal)}
                         </p>
                       </div>
                       <input
+                        data-testid="pos-return-qty"
                         type="number"
                         min={0}
-                        max={item.quantity}
-                        step={1}
-                        value={qtyByProduct[item.productId] ?? 0}
+                        max={item.remainingQty}
+                        step={Number.isInteger(item.quantity) ? 1 : 0.001}
+                        value={qtyByProduct[item.lineId] ?? 0}
                         onChange={(e) =>
                           setQtyByProduct((prev) => ({
                             ...prev,
-                            [item.productId]: Math.max(
+                            [item.lineId]: Math.max(
                               0,
-                              Math.min(item.quantity, Number(e.target.value) || 0),
+                              Math.min(
+                                item.remainingQty,
+                                Number.isInteger(item.quantity)
+                                  ? Math.floor(Number(e.target.value) || 0)
+                                  : Math.round((Number(e.target.value) || 0) * 1000) / 1000,
+                              ),
                             ),
                           }))
                         }
@@ -457,6 +477,7 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
                     Reason
                   </label>
                   <textarea
+                    data-testid="pos-return-reason"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     rows={2}
@@ -467,6 +488,7 @@ const PosReturnDrawer: React.FC<PosReturnDrawerProps> = ({
 
                 <button
                   type="button"
+                  data-testid="pos-return-submit"
                   disabled={submitting || selectedItems.length === 0}
                   onClick={() => void submit()}
                   className="w-full py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold disabled:opacity-40 hover:bg-orange-700"

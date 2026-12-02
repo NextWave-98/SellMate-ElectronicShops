@@ -73,7 +73,7 @@ export default function StockFilters({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search name, SKU, barcode, brand, model, category, tags..."
+            placeholder="Search name, SKU, barcode, author, brand, model, category, tags..."
             className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent text-sm"
           />
         </div>

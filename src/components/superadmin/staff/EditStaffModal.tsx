@@ -1,3 +1,5 @@
+import useIdentityAccess from '../../../hooks/useIdentityAccess';
+import IdentityDocumentFields, { type IdentityDocument } from '../../IdentityDocumentFields';
 import { useState, useEffect } from 'react';
 import {
   Dialog,
@@ -8,13 +10,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { formatSriLankaPhone, isValidSriLankaPhone } from '../../../utils/phone';
+import { isValidSriLankaPhone } from '../../../utils/phone';
 import useFetch from '../../../hooks/useFetch';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import type { Staff } from '../../../types/staff.types';
 
 interface UpdateStaffPayload {
+  identityDocument?: IdentityDocument | null;
   email?: string;
   name?: string;
   password?: string;
@@ -33,6 +36,7 @@ interface UpdateStaffPayload {
   experience?: string | null;
   joiningDate?: string | null;
   notes?: string | null;
+  isTechnician?: boolean;
 }
 
 interface Role {
@@ -41,23 +45,9 @@ interface Role {
   description: string;
 }
 
-interface Branch {
-  id: string;
-  name: string;
-  code: string;
-}
-
-interface BranchesResponse {
-  branches: Branch[];
-  pagination: {
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  };
-}
-
 interface StaffDetails {
+  phoneDetails?:import('../../../utils/phone').PhoneInputDetails;
+  identityDocument?: IdentityDocument | null;
   id: string;
   staffId: string;
   userId: string;
@@ -73,6 +63,7 @@ interface StaffDetails {
   experience: string | null;
   joiningDate: string;
   notes: string | null;
+  isTechnician?: boolean;
   user: {
     id: string;
     email: string;
@@ -122,13 +113,13 @@ const validationSchema = Yup.object({
   address: Yup.string()
     .optional(),
   phoneNumber: Yup.string()
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value))
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value))
     .optional(),
   additionalPhone: Yup.string()
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value))
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value))
     .optional(),
   emergencyContact: Yup.string()
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value))
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value))
     .optional(),
   emergencyName: Yup.string()
     .optional(),
@@ -145,14 +136,15 @@ const validationSchema = Yup.object({
 });
 
 export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: EditStaffModalProps) {
+  const { canManageIdentity } = useIdentityAccess();
+  const [identityDocument, setIdentityDocument] = useState<IdentityDocument | null>(null);
+  useEffect(() => { if (!isOpen) setIdentityDocument(null); }, [isOpen]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [roles, setRoles] = useState<Role[]>([]);
-  const [branches, setBranches] = useState<Branch[]>([]);
   const [staffDetails, setStaffDetails] = useState<StaffDetails | null>(null);
 
-  const rolesFetch = useFetch<Role[]>('/roles');
-  const branchesFetch = useFetch<BranchesResponse>('/branches');
+  const rolesFetch = useFetch<{ roles: Role[] }>('/roles');
   const staffDetailsFetch = useFetch<StaffDetails>('/staff/details/:id');
 
   const formik = useFormik({
@@ -175,16 +167,19 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
       experience: '',
       joiningDate: '',
       notes: '',
+      isTechnician: false,
     },
-    validationSchema,
+    validationSchema: identityDocument ? validationSchema.omit(['nicNumber']) : validationSchema,
     onSubmit: async (values) => {
       if (!staff || !staffDetails) return;
 
       setIsSubmitting(true);
       try {
         // Only include changed fields
-        const payload: UpdateStaffPayload = {};
-        
+        const payload: UpdateStaffPayload = {
+          ...(canManageIdentity ? { identityDocument } : {}),
+        };
+
         if (values.email !== staffDetails.user.email) payload.email = values.email;
         if (values.name !== staffDetails.user.name) payload.name = values.name;
         if (values.password) payload.password = values.password; // Only if new password provided
@@ -193,27 +188,27 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
           payload.branchId = values.branchId || null;
         }
         if (values.isActive !== staffDetails.user.isActive) payload.isActive = values.isActive;
-        if (values.nicNumber !== staffDetails.nicNumber) payload.nicNumber = values.nicNumber;
-        
+        if (canManageIdentity && values.nicNumber !== staffDetails.nicNumber) payload.nicNumber = values.nicNumber;
+
         // Normalize date comparison and format for API
         const originalDateOfBirth = staffDetails.dateOfBirth ? new Date(staffDetails.dateOfBirth).toISOString().split('T')[0] : '';
         if (values.dateOfBirth !== originalDateOfBirth) {
-          payload.dateOfBirth = values.dateOfBirth ? new Date(values.dateOfBirth).toISOString() : null;
+          payload.dateOfBirth = values.dateOfBirth ? values.dateOfBirth : null;
         }
-        
+
         if (values.address !== staffDetails.address) payload.address = values.address || null;
-        
+
         // Normalize phones (remove spaces for API)
         if (values.phoneNumber !== staffDetails.phoneNumber) {
-          payload.phoneNumber = values.phoneNumber ? formatSriLankaPhone(values.phoneNumber).replace(/\s+/g, '') : null;
+          payload.phoneNumber = values.phoneNumber ? values.phoneNumber.trim() : null;
         }
         if (values.additionalPhone !== staffDetails.additionalPhone) {
-          payload.additionalPhone = values.additionalPhone ? formatSriLankaPhone(values.additionalPhone).replace(/\s+/g, '') : null;
+          payload.additionalPhone = values.additionalPhone ? values.additionalPhone.trim() : null;
         }
         if (values.emergencyContact !== staffDetails.emergencyContact) {
-          payload.emergencyContact = values.emergencyContact ? formatSriLankaPhone(values.emergencyContact).replace(/\s+/g, '') : null;
+          payload.emergencyContact = values.emergencyContact ? values.emergencyContact.trim() : null;
         }
-        
+
         if (values.emergencyName !== staffDetails.emergencyName) {
           payload.emergencyName = values.emergencyName || null;
         }
@@ -226,13 +221,17 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
         if (values.experience !== staffDetails.experience) {
           payload.experience = values.experience || null;
         }
-        
+
         // Normalize joining date
         const originalJoiningDate = staffDetails.joiningDate ? new Date(staffDetails.joiningDate).toISOString().split('T')[0] : '';
         if (values.joiningDate !== originalJoiningDate) {
-          payload.joiningDate = values.joiningDate ? new Date(values.joiningDate).toISOString() : null;
+          payload.joiningDate = values.joiningDate ? values.joiningDate : null;
         }
-        
+
+        if (values.isTechnician !== Boolean(staffDetails.isTechnician)) {
+          payload.isTechnician = values.isTechnician === true;
+        }
+
         if (values.notes !== staffDetails.notes) {
           payload.notes = values.notes || null;
         }
@@ -251,18 +250,19 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
 
   const loadStaffDetails = async () => {
     if (!staff) return;
-    
+
     setLoading(true);
     try {
       const response = await staffDetailsFetch.fetchData({
-      method: 'GET',  silent: true,  
+      method: 'GET',  silent: true,
         endpoint: `/staff/details/${staff.id}`,
       });
-      
+
       if (response?.data) {
         const details = response.data;
         setStaffDetails(details);
-        
+        setIdentityDocument(details.identityDocument || null);
+
         // Populate form with existing data
         formik.resetForm({
           values: {
@@ -272,18 +272,19 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
             roleId: details.user.role.id,
             branchId: details.user.branch?.id || '',
             isActive: details.user.isActive,
-            nicNumber: details.nicNumber,
-            dateOfBirth: details.dateOfBirth || '',
+            nicNumber: canManageIdentity ? details.nicNumber || '' : '',
+            dateOfBirth: details.dateOfBirth?.slice(0,10) || '',
             address: details.address || '',
-            phoneNumber: details.phoneNumber || '',
-            additionalPhone: details.additionalPhone || '',
-            emergencyContact: details.emergencyContact || '',
+            phoneNumber: details.phoneDetails?.phoneNumber?.original || details.phoneNumber || '',
+            additionalPhone: details.phoneDetails?.additionalPhone?.original || details.additionalPhone || '',
+            emergencyContact: details.phoneDetails?.emergencyContact?.original || details.emergencyContact || '',
             emergencyName: details.emergencyName || '',
             emergencyRelation: details.emergencyRelation || '',
             qualifications: details.qualifications || '',
             experience: details.experience || '',
-            joiningDate: details.joiningDate || '',
+            joiningDate: details.joiningDate?.slice(0,10) || '',
             notes: details.notes || '',
+            isTechnician: details.isTechnician === true,
           },
         });
       }
@@ -297,12 +298,11 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
     useEffect(() => {
     if (isOpen && staff) {
       loadRoles();
-      loadBranches();
       loadStaffDetails();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, staff]);
-  
+
   const loadRoles = async () => {
     try {
       const response = await rolesFetch.fetchData({method: 'GET',  silent: true, endpoint: '/roles' });
@@ -314,17 +314,6 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
       }
     } catch (error) {
       console.error('Failed to load roles:', error);
-    }
-  };
-
-  const loadBranches = async () => {
-    try {
-      const response = await branchesFetch.fetchData({method: 'GET',  silent: true, endpoint: '/branches' });
-      if (response?.data?.branches) {
-        setBranches(Array.isArray(response.data.branches) ? response.data.branches : []);
-      }
-    } catch (error) {
-      console.error('Failed to load branches:', error);
     }
   };
 
@@ -356,7 +345,7 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
             {/* Basic Information */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900">Basic Information</h3>
-              
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -412,13 +401,15 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
                   {formik.errors.password && formik.touched.password && <p className="mt-1 text-sm text-red-500">{formik.errors.password}</p>}
                 </div>
 
+                <IdentityDocumentFields value={identityDocument} onChange={setIdentityDocument} />
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     NIC Number
                   </label>
                   <input
                     type="text"
-                    name="nicNumber"
+                    disabled={!canManageIdentity}
+                  name="nicNumber"
                     value={formik.values.nicNumber}
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
@@ -452,6 +443,23 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
                     ))}
                   </select>
                   {formik.errors.roleId && formik.touched.roleId && <p className="mt-1 text-sm text-red-500">{formik.errors.roleId}</p>}
+                </div>
+
+                <div className="flex items-start gap-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-3 md:col-span-2">
+                  <input
+                    id="editIsTechnician"
+                    type="checkbox"
+                    name="isTechnician"
+                    checked={formik.values.isTechnician}
+                    onChange={formik.handleChange}
+                    className="mt-1 h-4 w-4 rounded border-gray-300 text-orange-600 focus:ring-orange-400"
+                  />
+                  <label htmlFor="editIsTechnician" className="text-sm text-gray-800">
+                    <span className="font-medium">Technician</span>
+                    <span className="block text-gray-600">
+                      Show this staff member in Job Sheet technician assign lists.
+                    </span>
+                  </label>
                 </div>
 
                 {/* <div>
@@ -538,7 +546,7 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
             {/* Contact Information */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900">Contact Information</h3>
-              
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -581,7 +589,7 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
             {/* Emergency Contact */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900">Emergency Contact</h3>
-              
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -636,7 +644,7 @@ export default function EditStaffModal({ isOpen, onClose, onSubmit, staff }: Edi
             {/* Additional Information */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900">Additional Information</h3>
-              
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">

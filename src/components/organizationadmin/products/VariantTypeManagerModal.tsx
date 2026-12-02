@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Edit2, ChevronDown, ChevronUp, Zap, Shirt, Package, Sparkles, Check } from 'lucide-react';
+import { Plus, Trash2, Edit2, Zap, Shirt, Package, Sparkles } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import toast from 'react-hot-toast';
 import { useProductVariantType } from '../../../hooks/useProductVariantType';
 import type { ProductVariantType, VariantCategory } from '../../../hooks/useProductVariantType';
+import { confirmDialog } from '@/lib/confirm';
 
 interface Props {
   isOpen: boolean;
@@ -106,7 +107,7 @@ export default function VariantTypeManagerModal({ isOpen, onClose }: Props) {
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Delete variant type "${name}"? This will affect products using it.`)) return;
+    if (!await confirmDialog(`Delete variant type "${name}"? This will affect products using it.`)) return;
     try {
       await hook.deleteVariantType(id);
       toast.success('Variant type deleted');

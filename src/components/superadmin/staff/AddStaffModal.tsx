@@ -1,3 +1,6 @@
+import { todayColombo } from '../../../utils/dateUtils';
+import useIdentityAccess from '../../../hooks/useIdentityAccess';
+import IdentityDocumentFields, { type IdentityDocument } from '../../IdentityDocumentFields';
 import { useState, useEffect } from 'react';
 import {
   Dialog,
@@ -8,19 +11,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { formatSriLankaPhone, isValidSriLankaPhone } from '../../../utils/phone';
+import { isValidSriLankaPhone } from '../../../utils/phone';
 import useFetch from '../../../hooks/useFetch';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 
 interface CreateStaffPayload {
+  identityDocument?: IdentityDocument | null;
   email: string;
   name: string;
   password: string;
   roleId: string;
   locationId?: string;
-  nicNumber: string;
+  nicNumber?: string;
   dateOfBirth?: string;
   address?: string;
   phoneNumber?: string;
@@ -32,6 +36,7 @@ interface CreateStaffPayload {
   experience?: string;
   joiningDate?: string;
   notes?: string;
+  isTechnician?: boolean;
 }
 
 interface Role {
@@ -58,13 +63,16 @@ const validationSchema = Yup.object({
   name: Yup.string().min(2, 'Name must be at least 2 characters').required('Name is required'),
   password: Yup.string().min(6, 'Password must be at least 6 characters').required('Password is required'),
   roleId: Yup.string().required('Role is required'),
-  nicNumber: Yup.string().matches(/^(?:\d{9}[VvXx]|\d{12})$/, 'Invalid NIC format (e.g., 123456789V or 199012345678)').required('NIC number is required'),
-  phoneNumber: Yup.string().test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value)),
-  additionalPhone: Yup.string().test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value)),
-  emergencyContact: Yup.string().test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value)),
+  nicNumber: Yup.string().matches(/^(?:\d{9}[VvXx]|\d{12})$/, 'Invalid NIC format (e.g., 123456789V or 199012345678)'),
+  phoneNumber: Yup.string().test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value)),
+  additionalPhone: Yup.string().test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value)),
+  emergencyContact: Yup.string().test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value)),
 });
 
 export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffModalProps) {
+  const { canManageIdentity } = useIdentityAccess();
+  const [identityDocument, setIdentityDocument] = useState<IdentityDocument | null>(null);
+  useEffect(() => { if (!isOpen) setIdentityDocument(null); }, [isOpen]);
   const { isAdmin, isSuperAdmin } = usePermissions();
   const canAssignAdminRole = isAdmin || isSuperAdmin;
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,21 +100,25 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
       emergencyRelation: '',
       qualifications: '',
       experience: '',
-      joiningDate: new Date().toISOString().split('T')[0],
+      joiningDate: todayColombo(),
       notes: '',
+      isTechnician: false,
     },
-    validationSchema,
+    validationSchema: identityDocument ? validationSchema.omit(['nicNumber']) : validationSchema,
     onSubmit: async (values) => {
       setIsSubmitting(true);
       try {
         const payload: CreateStaffPayload = {
           ...values,
-          phoneNumber: values.phoneNumber ? formatSriLankaPhone(values.phoneNumber).replace(/\s+/g, '') : undefined,
-          additionalPhone: values.additionalPhone ? formatSriLankaPhone(values.additionalPhone).replace(/\s+/g, '') : undefined,
-          emergencyContact: values.emergencyContact ? formatSriLankaPhone(values.emergencyContact).replace(/\s+/g, '') : undefined,
+          nicNumber: canManageIdentity ? values.nicNumber : undefined,
+          ...(canManageIdentity ? { identityDocument } : {}),
+          phoneNumber: values.phoneNumber ? values.phoneNumber.trim() : undefined,
+          additionalPhone: values.additionalPhone ? values.additionalPhone.trim() : undefined,
+          emergencyContact: values.emergencyContact ? values.emergencyContact.trim() : undefined,
           locationId: values.locationId || undefined,
-          dateOfBirth: values.dateOfBirth ? new Date(values.dateOfBirth).toISOString() : undefined,
-          joiningDate: values.joiningDate ? new Date(values.joiningDate).toISOString() : undefined,
+          dateOfBirth: values.dateOfBirth ? values.dateOfBirth : undefined,
+          joiningDate: values.joiningDate ? values.joiningDate : undefined,
+          isTechnician: values.isTechnician === true,
         };
 
         await onSubmit(payload);
@@ -182,7 +194,7 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
           {/* Basic Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-medium text-gray-900">Basic Information</h3>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -238,12 +250,14 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
                 {formik.errors.password && formik.touched.password && <p className="mt-1 text-sm text-red-500">{formik.errors.password}</p>}
               </div>
 
-              <div>
+              <IdentityDocumentFields value={identityDocument} onChange={setIdentityDocument} />
+                <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  NIC Number <span className="text-red-500">*</span>
+                  NIC Number {!identityDocument && <span className="text-red-500">*</span>}
                 </label>
                 <input
                   type="text"
+                  disabled={!canManageIdentity}
                   name="nicNumber"
                   value={formik.values.nicNumber}
                   onChange={formik.handleChange}
@@ -272,7 +286,7 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
                   <option value="">Select role</option>
                   {roles.map((role) => (
                     <option key={role.id} value={role.id}>
-                      {role.name} 
+                      {role.name}
                     </option>
                   ))}
                 </select>
@@ -297,6 +311,23 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-3 md:col-span-2">
+                <input
+                  id="isTechnician"
+                  type="checkbox"
+                  name="isTechnician"
+                  checked={formik.values.isTechnician}
+                  onChange={formik.handleChange}
+                  className="mt-1 h-4 w-4 rounded border-gray-300 text-orange-600 focus:ring-orange-400"
+                />
+                <label htmlFor="isTechnician" className="text-sm text-gray-800">
+                  <span className="font-medium">Technician</span>
+                  <span className="block text-gray-600">
+                    Show this staff member in Job Sheet technician assign lists.
+                  </span>
+                </label>
               </div>
 
               <div>
@@ -347,7 +378,7 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
           {/* Contact Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-medium text-gray-900">Contact Information</h3>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -390,7 +421,7 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
           {/* Emergency Contact */}
           <div className="space-y-4">
             <h3 className="text-lg font-medium text-gray-900">Emergency Contact</h3>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -445,7 +476,7 @@ export default function AddStaffModal({ isOpen, onClose, onSubmit }: AddStaffMod
           {/* Additional Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-medium text-gray-900">Additional Information</h3>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">

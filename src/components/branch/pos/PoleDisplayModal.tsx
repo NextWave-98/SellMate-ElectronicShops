@@ -144,7 +144,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white shadow-xl">
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-gray-100 p-4">
-          <Tv2 className="h-5 w-5 text-[#1e3a8a]" />
+          <Tv2 className="h-5 w-5 text-brand-orange" />
           <h2 className="flex-1 text-lg font-bold text-gray-900">Pole Display Setup</h2>
           <span
             className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -180,7 +180,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
               </strong>
             </div>
             <p className="mb-3 text-xs text-indigo-800">
-              Sends a test frame to every port at every speed. Watch the display  
+              Sends a test frame to every port at every speed. Watch the display
               when something appears, pick that line below.
             </p>
             <button
@@ -237,7 +237,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
                 COM port
                 <button
                   onClick={refreshPorts}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#1e3a8a] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-brand-orange hover:underline"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Refresh
@@ -247,7 +247,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
                 <select
                   value={portIndex}
                   onChange={(e) => setPortIndex(Number(e.target.value))}
-                  className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                  className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                 >
                   {!ports.length && <option value={0}>No ports granted yet</option>}
                   {ports.map((label, i) => (
@@ -275,7 +275,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
                 <select
                   value={baud}
                   onChange={(e) => setBaud(Number(e.target.value))}
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                 >
                   {POLE_BAUD_RATES.map((b) => (
                     <option key={b} value={b}>
@@ -291,7 +291,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
                 <select
                   value={protocol}
                   onChange={(e) => setProtocol(e.target.value as PoleProtocol)}
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                 >
                   {POLE_PROTOCOLS.map((p) => (
                     <option key={p.value} value={p.value}>
@@ -309,7 +309,7 @@ export default function PoleDisplayModal({ open, onClose }: Props) {
               <button
                 onClick={connect}
                 disabled={busy || !supported || !ports.length}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#1e3a8a] px-4 py-2 text-sm font-medium text-white hover:bg-[#1e3a8a]/90 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-brand-orange px-4 py-2 text-sm font-medium text-white hover:bg-brand-orange-dark disabled:opacity-50"
               >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 Connect

@@ -14,6 +14,10 @@ import type { OrderData } from "./PaymentModal";
 import { formatDateTime } from "../../../utils/dateUtils";
 import useSales from "../../../hooks/useSales";
 import { formatCurrency } from "../../../utils/currency";
+import {
+  computeSequentialPercentDiscount,
+  formatDiscountPercentLabel,
+} from "../../../utils/posBillDiscount";
 import PrintOptionsModal from "./PrintOptionsModal";
 import CashDrawerOpenOverlay from "./CashDrawerOpenOverlay";
 import { usePOSSettings } from "../../../hooks/usePOSSettings";
@@ -262,32 +266,72 @@ const BillModal: React.FC<BillModalProps> = ({
                       </span>
                     </div>
 
-                    {/* Discount */}
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600 flex items-center gap-1">
-                        Discount
-                        {parseFloat(String(orderData.discount || 0)) > 0 && (
+                    {/* Discount  multi-discount shows each % line (sequential amounts) */}
+                    {(() => {
+                      const amount = parseFloat(String(orderData.discount || 0));
+                      if (amount <= 0) {
+                        return (
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-gray-600">Discount</span>
+                            <span className="font-medium text-gray-900">
+                              {formatCurrency(0)}
+                            </span>
+                          </div>
+                        );
+                      }
+                      const sale = (responseData?.sale || responseData || {}) as Record<
+                        string,
+                        unknown
+                      >;
+                      const p1 = Number(sale.discountPercent1 ?? sale.discount_percent_1);
+                      const p2 = Number(sale.discountPercent2 ?? sale.discount_percent_2);
+                      const hasMulti =
+                        (Number.isFinite(p1) && p1 > 0) || (Number.isFinite(p2) && p2 > 0);
+                      if (hasMulti) {
+                        const seq = computeSequentialPercentDiscount(
+                          calculateSubtotal(),
+                          p1,
+                          p2,
+                        );
+                        return (
                           <>
-                            (
-                            {orderData.discountType === "PERCENTAGE"
-                              ? `${((parseFloat(String(orderData.discount)) / calculateSubtotal()) * 100).toFixed(2)}%`
-                              : `${formatCurrency(Number(orderData.discount || 0))}`}
-                            )
+                            {seq.amount1 > 0 && (
+                              <div className="flex items-center justify-between text-sm">
+                                <span className="text-gray-600">
+                                  Disc. 1 ({formatDiscountPercentLabel(seq.percent1)}%)
+                                </span>
+                                <span className="font-medium text-red-600">
+                                  -{formatCurrency(seq.amount1)}
+                                </span>
+                              </div>
+                            )}
+                            {seq.amount2 > 0 && (
+                              <div className="flex items-center justify-between text-sm">
+                                <span className="text-gray-600">
+                                  Disc. 2 ({formatDiscountPercentLabel(seq.percent2)}%)
+                                </span>
+                                <span className="font-medium text-red-600">
+                                  -{formatCurrency(seq.amount2)}
+                                </span>
+                              </div>
+                            )}
                           </>
-                        )}
-                        {/* {orderData.discountReason && (
-                          <span className="text-xs text-gray-500">({orderData.discountReason})</span>
-                        )} */}
-                      </span>
-                      <span
-                        className={`font-medium ${parseFloat(String(orderData.discount || 0)) > 0 ? "text-red-600" : "text-gray-900"}`}
-                      >
-                        {parseFloat(String(orderData.discount || 0)) > 0
-                          ? "-"
-                          : ""}
-                        {formatCurrency(calculateDiscountAmount())}
-                      </span>
-                    </div>
+                        );
+                      }
+                      return (
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-gray-600">
+                            Discount
+                            {orderData.discountType === "PERCENTAGE"
+                              ? ` (${((amount / calculateSubtotal()) * 100 || 0).toFixed(2)}%)`
+                              : ""}
+                          </span>
+                          <span className="font-medium text-red-600">
+                            -{formatCurrency(calculateDiscountAmount())}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     {/* Payment Method */}
                     <div className="flex items-center justify-between text-sm">

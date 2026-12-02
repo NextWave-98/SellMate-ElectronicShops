@@ -3,6 +3,13 @@
 
 @custom-variant dark (&:is(.dark *));
 @theme {
+  --color-brand-orange: #2563eb;
+  --color-brand-orange-dark: #1d4ed8;
+  --color-cream: #f8faff;
+  --color-ink: #132744;
+  --color-mist: #f1f5fc;
+  --color-plum: #102b62;
+  --color-plum-light: #1e4080;
   --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", "Manrope", ui-sans-serif, system-ui, sans-serif;
 }

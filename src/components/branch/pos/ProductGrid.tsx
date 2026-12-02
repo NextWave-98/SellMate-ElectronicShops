@@ -121,7 +121,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
                 onClick={() => setActiveItemType(tab.id as 'all' | 'products' | 'services')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   selected
-                    ? 'bg-[#1e3a8a] text-white'
+                    ? 'bg-brand-orange text-white'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
@@ -141,7 +141,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
             placeholder="Search products by name or description..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="block w-full pl-10 pr-3 py-2 border focus:outline-none border-gray-300 rounded-lg focus:ring-1 focus:ring-[#1e3a8a]-500 focus:border-transparent text-sm"
+            className="block w-full pl-10 pr-3 py-2 border focus:outline-none border-gray-300 rounded-lg focus:ring-1 focus:ring-brand-orange-500 focus:border-transparent text-sm"
           />
         </div>
 
@@ -155,7 +155,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
                 onClick={() => setSelectedCategory(category.id)}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                   isSelected
-                    ? 'bg-[#1e3a8a] text-white shadow-md'
+                    ? 'bg-brand-orange text-white shadow-md'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
@@ -197,7 +197,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
                   onClick={() => !isOutOfStock && onAddToCart(product)}
                 >
                   <div className=" mb-3">
-                   
+
                     <div className='h-48 relative'>
                       {product.image ? (
                         <img
@@ -222,7 +222,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
 
                     <div className="flex items-center gap-3">
                       {/* <div className={`${isOutOfStock ? 'bg-gray-200' : 'bg-orange-100'} p-3 rounded-lg`}>
-                        <Package className={`w-6 h-6 ${isOutOfStock ? 'text-gray-400' : 'text-[#1e3a8a]'}`} />
+                        <Package className={`w-6 h-6 ${isOutOfStock ? 'text-gray-400' : 'text-brand-orange'}`} />
                       </div> */}
                       <div>
                         <h4 className={`text-sm font-semibold ${isOutOfStock ? 'text-gray-500' : 'text-gray-900'}`}>
@@ -235,7 +235,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
 
                   <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-200">
                     <div>
-                      <p className={`text-lg font-bold ${isOutOfStock ? 'text-gray-500' : product.discountInfo ? 'text-red-600' : 'text-[#1e3a8a]'}`}>
+                      <p className={`text-lg font-bold ${isOutOfStock ? 'text-gray-500' : product.discountInfo ? 'text-red-600' : 'text-brand-orange'}`}>
                         {formatCurrency(product.price)}
                       </p>
                       {product.originalPrice !== undefined && (
@@ -262,7 +262,7 @@ const ProductGrid: React.FC<ProductGridProps> = ({
                       className={`p-2 rounded-lg transition-all ${
                         isOutOfStock
                           ? 'bg-gray-200 cursor-not-allowed'
-                          : 'bg-[#1e3a8a] hover:bg-orange-700 text-white shadow-sm hover:shadow-md'
+                          : 'bg-brand-orange hover:bg-orange-700 text-white shadow-sm hover:shadow-md'
                       }`}
                     >
                       <Plus className="w-5 h-5" />

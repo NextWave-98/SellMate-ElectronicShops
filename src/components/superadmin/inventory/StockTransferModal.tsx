@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect } from 'react';
 import { ArrowRight, Package } from 'lucide-react';
 import {
@@ -8,6 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import type { InventoryItem } from '../../../hooks/useInventory';
+import { formatQtyWithUnit, qtyFieldLabel } from '../../../utils/qty';
+import toast from 'react-hot-toast';
 
 interface StockTransferModalProps {
   isOpen: boolean;
@@ -23,7 +27,7 @@ interface TransferStockData {
   productId: string;
   quantity: number;
   notes?: string;
-  
+
 }
 
 export default function StockTransferModal({
@@ -56,28 +60,26 @@ export default function StockTransferModal({
     e.preventDefault();
 
     if (!toBranchId) {
-      alert('Please select a destination branch');
+      toast.error('Please select a destination branch');
       return;
     }
 
     if (quantity <= 0 || quantity > item.quantity) {
-      alert('Please enter a valid quantity');
+      toast.error('Please enter a valid quantity');
       return;
     }
 
     setLoading(true);
     try {
-    const res=  await onTransfer({
+      await onTransfer({
         fromBranchId: item.locationId || item.branchId,
         toBranchId,
         productId: item.productId,
         quantity,
         notes,
       });
-      if(res?.success === true){
-handleClose();
-      }
-      
+
+
     } catch (error) {
       console.error('Failed to transfer stock:', error);
     } finally {
@@ -120,12 +122,12 @@ handleClose();
                   </div>
                   <div>
                     <p className="text-gray-600">Available Stock</p>
-                    <p className="font-medium text-gray-900">{item.availableQuantity} units</p>
+                    <p className="font-medium text-gray-900">{formatQtyWithUnit(item.availableQuantity, item.product)}</p>
                   </div>
                   <div>
                     <p className="text-gray-600">Unit Price</p>
                     <p className="font-medium text-gray-900">
-                      LKR {item.product?.unitPrice?.toLocaleString() || 0}
+                      {getCurrencyCode()} {formatMoneyAmount(item.product?.unitPrice)}
                     </p>
                   </div>
                 </div>
@@ -138,7 +140,7 @@ handleClose();
                   <div className="bg-white rounded-lg p-3 border-2 border-orange-400">
                     <p className="font-semibold text-gray-900">{item.location?.name || item.branch?.name}</p>
                     <p className="text-sm text-gray-600">{item.location?.locationCode || item.branch?.code}</p>
-                    <p className="text-xs text-orange-600 mt-1">{item.quantity} units available</p>
+                    <p className="text-xs text-orange-600 mt-1">{formatQtyWithUnit(item.quantity, item.product)} available</p>
                   </div>
                 </div>
 
@@ -189,48 +191,58 @@ handleClose();
               {/* Quantity Input */}
               <div>
                 <label htmlFor="quantity" className="block text-sm font-medium text-gray-700 mb-2">
-                  Transfer Quantity <span className="text-red-500">*</span>
+                  {qtyFieldLabel(item.product, 'Transfer Quantity')} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <input
                     type="number"
                     id="quantity"
-                    min="1"
+                    min="0.001"
+                    step="any"
                     max={item.quantity}
                     value={quantity || ''}
-                    onChange={(e) => setQuantity(parseInt(e.target.value) || 0)}
+                    onChange={(e) => setQuantity(parseFloat(e.target.value) || 0)}
                     className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                     placeholder="Enter quantity to transfer"
                     required
                   />
                   <div className="absolute right-3 top-1/2 transform -translate-y-1/2 text-sm text-gray-500">
-                    Max: {item.quantity}
+                    Max: {formatQtyWithUnit(item.quantity, item.product)}
                   </div>
                 </div>
                 {quantity > 0 && quantity <= item.quantity && (
                   <div className="mt-2 flex items-center justify-between text-sm">
                     <span className="text-gray-600">Remaining at source:</span>
-                    <span className="font-medium text-gray-900">{item.quantity - quantity} units</span>
+                    <span className="font-medium text-gray-900">{formatQtyWithUnit(item.quantity - quantity, item.product)}</span>
                   </div>
                 )}
                 {quantity > item.quantity && (
                   <p className="mt-2 text-sm text-red-600">
-                    ⚠️ Quantity exceeds available stock
+                    Quantity exceeds available stock
                   </p>
                 )}
               </div>
 
               {/* Transfer Value */}
-              {quantity > 0 && item.product?.unitPrice && (
-                <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-600">Transfer Value</span>
-                    <span className="text-lg font-bold text-orange-600">
-                      LKR {(quantity * item.product.unitPrice).toLocaleString()}
-                    </span>
+              {/* Value of what is moving = quantity x what it COST. This used
+                  to use unitPrice, the selling price, which is the markup the
+                  business has not earned yet. */}
+              {(() => {
+                const unitCost = Number(
+                  (item as any)?.averageCost ?? item.product?.costPrice ?? 0,
+                );
+                if (!(quantity > 0) || !(unitCost > 0)) return null;
+                return (
+                  <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-600">Transfer Value (cost)</span>
+                      <span className="text-lg font-bold text-orange-600">
+                        {getCurrencyCode()} {formatMoneyAmount(quantity * unitCost)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Notes */}
               <div>

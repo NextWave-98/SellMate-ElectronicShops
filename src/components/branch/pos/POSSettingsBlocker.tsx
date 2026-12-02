@@ -19,7 +19,7 @@ const POSSettingsBlocker: React.FC<POSSettingsBlockerProps> = ({
         className="absolute inset-0 opacity-5"
         style={{
           backgroundImage:
-            'repeating-linear-gradient(45deg, #2563eb 0, #2563eb 1px, transparent 0, transparent 14px)',
+            'repeating-linear-gradient(45deg, #f97316 0, #f97316 1px, transparent 0, transparent 14px)',
           backgroundSize: '20px 20px',
         }}
       />

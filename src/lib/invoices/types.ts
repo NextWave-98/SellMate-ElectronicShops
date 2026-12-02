@@ -1,4 +1,4 @@
-export type InvoiceDocType = 'invoice' | 'quote'
+export type InvoiceDocType = 'invoice' | 'quote' | 'credit_note'
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'cancelled'
 
 export interface InvoiceLineItem {
@@ -11,6 +11,7 @@ export interface InvoiceLineItem {
 
 export interface InvoiceScopeSection {
   heading?: string
+  price?: number | string | null
   body?: string
 }
 
@@ -54,6 +55,7 @@ export interface InvoiceDocument {
   scopeSections: InvoiceScopeSection[]
   taxRate: number
   taxLabel: string
+  taxMode?: 'NONE' | 'INCLUSIVE' | 'EXCLUSIVE';
   taxIncluded: boolean
   discount: number
   depositPaid: number
@@ -67,4 +69,8 @@ export interface InvoiceDocument {
   draftWatermark?: boolean
   currency?: string
   hasStripe?: boolean
+  /** Present only for internal draft credit notes; not a statutory credit-note pack. */
+  limitation?: 'internal_draft_correction_only'
+  supportedScope?: string
+  relatedInvoiceId?: string | null
 }

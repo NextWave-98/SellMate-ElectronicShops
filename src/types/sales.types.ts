@@ -2,6 +2,7 @@ export interface Sale {
   paymentReference: string;
   id: string;
   invoiceNumber: string;
+  importReference?: string | null;
   locationId: string; // Changed from shopId
   location?: {
     id: string;
@@ -26,6 +27,10 @@ export interface Sale {
   // Pricing
   subtotal: number;
   discount: number;
+  discountType?: 'FIXED' | 'PERCENTAGE';
+  /** Entered multi-discount percentages (display sum = p1+p2). */
+  discountPercent1?: number | null;
+  discountPercent2?: number | null;
   tax: number;
   totalAmount: number;
 
@@ -70,6 +75,7 @@ export const PaymentMethod = {
   MINTPAY: 'mintpay',
   PAYZY: 'payzy',
   COD: 'cod',
+  UNSPECIFIED: 'unspecified',
 } as const;
 
 export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];

@@ -1,6 +1,8 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 import React, { useState } from 'react';
 import { AlertTriangle, Wallet, Loader2 } from 'lucide-react';
 import useCashDrawer from '../../../hooks/useCashDrawer';
+import DenominationCounter, { sumDenominations } from '../../common/DenominationCounter';
 import toast from 'react-hot-toast';
 
 interface CashDrawerBlockerProps {
@@ -11,16 +13,24 @@ interface CashDrawerBlockerProps {
 const CashDrawerBlocker: React.FC<CashDrawerBlockerProps> = ({ locationId, onDrawerOpened }) => {
   const [openingBalance, setOpeningBalance] = useState('');
   const [notes, setNotes] = useState('');
+  const [useDenoms, setUseDenoms] = useState(false);
+  const [denomCounts, setDenomCounts] = useState<Record<string, number>>({});
   const { openDrawer, loading } = useCashDrawer();
 
   const handleOpen = async () => {
-    const balance = openingBalance.trim() === '' ? 0 : parseFloat(openingBalance);
+    const balance = useDenoms
+      ? sumDenominations(denomCounts)
+      : openingBalance.trim() === ''
+        ? 0
+        : parseFloat(openingBalance);
     if (isNaN(balance) || balance < 0) {
       toast.error('Please enter a valid opening balance');
       return;
     }
     try {
-      const res = await openDrawer(locationId, balance, notes || undefined);
+      const res = await openDrawer(locationId, balance, notes || undefined, {
+        openingDenominations: useDenoms ? denomCounts : undefined,
+      });
       if (res) {
         toast.success('Cash drawer opened! You can now start POS.');
         onDrawerOpened();
@@ -38,7 +48,7 @@ const CashDrawerBlocker: React.FC<CashDrawerBlockerProps> = ({ locationId, onDra
         className="absolute inset-0 opacity-5"
         style={{
           backgroundImage:
-            'repeating-linear-gradient(45deg, #2563eb 0, #2563eb 1px, transparent 0, transparent 14px)',
+            'repeating-linear-gradient(45deg, #f97316 0, #f97316 1px, transparent 0, transparent 14px)',
           backgroundSize: '20px 20px',
         }}
       />
@@ -71,9 +81,10 @@ const CashDrawerBlocker: React.FC<CashDrawerBlockerProps> = ({ locationId, onDra
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-medium text-sm">
-                    Rs
+                    {getCurrencyCode()}
                   </span>
                   <input
+                    data-testid="cash-drawer-opening-balance"
                     type="number"
                     min="0"
                     step="0.01"
@@ -85,6 +96,19 @@ const CashDrawerBlocker: React.FC<CashDrawerBlockerProps> = ({ locationId, onDra
                   />
                 </div>
               </div>
+
+              <DenominationCounter
+                enabled={useDenoms}
+                onEnabledChange={(on) => {
+                  setUseDenoms(on);
+                  if (on) setOpeningBalance(String(sumDenominations(denomCounts) || ''));
+                }}
+                counts={denomCounts}
+                onCountsChange={(c) => {
+                  setDenomCounts(c);
+                  setOpeningBalance(String(sumDenominations(c)));
+                }}
+              />
 
               {/* Notes */}
               <div>
@@ -103,6 +127,7 @@ const CashDrawerBlocker: React.FC<CashDrawerBlockerProps> = ({ locationId, onDra
 
               {/* Submit */}
               <button
+                data-testid="cash-drawer-open"
                 onClick={handleOpen}
                 disabled={loading}
                 className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-colors shadow-sm text-sm"

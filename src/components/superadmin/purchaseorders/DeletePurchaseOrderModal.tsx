@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -50,13 +52,10 @@ export default function DeletePurchaseOrderModal({
 
   if (!isOpen || !purchaseOrder) return null;
 
-  const totalAmount = Number(purchaseOrder.totalAmount);
-  const safeTotalAmount = Number.isFinite(totalAmount) ? totalAmount.toFixed(2) : '0.00';
-
   const canDelete = purchaseOrder.status === 'DRAFT' || purchaseOrder.status === 'CANCELLED';
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel w-full max-w-md" onClick={(e) => e.stopPropagation()}>
         <div className="p-6">
           <div className="flex items-center justify-center w-12 h-12 mx-auto bg-red-100 rounded-full mb-4">
@@ -68,13 +67,13 @@ export default function DeletePurchaseOrderModal({
           </h3>
 
           <p className="text-sm text-gray-500 text-center mb-4">
-            Are you sure you want to delete purchase order <strong>{purchaseOrder.orderNumber}</strong>?
+            Are you sure you want to delete purchase order <strong>{purchaseOrder.poNumber}</strong>?
           </p>
 
           {!canDelete && (
             <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
               <p className="text-sm text-yellow-800">
-                <strong>Warning:</strong> Only DRAFT or CANCELLED orders can be deleted. 
+                <strong>Warning:</strong> Only DRAFT or CANCELLED orders can be deleted.
                 This order is in <strong>{purchaseOrder.status}</strong> status.
               </p>
             </div>
@@ -84,7 +83,7 @@ export default function DeletePurchaseOrderModal({
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-gray-600">Order Number:</span>
-                <span className="font-medium">{purchaseOrder.orderNumber}</span>
+                <span className="font-medium">{purchaseOrder.poNumber}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-600">Supplier:</span>
@@ -92,7 +91,7 @@ export default function DeletePurchaseOrderModal({
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-600">Total Amount:</span>
-                <span className="font-medium">Rs. {safeTotalAmount}</span>
+                <span className="font-medium">{getCurrencyCode()} {formatMoneyAmount(purchaseOrder.totalAmount)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-600">Status:</span>

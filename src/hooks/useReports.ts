@@ -11,7 +11,7 @@ interface GenerateReportRequest {
   branchId?: string;
   /** Sales report only: total | courier | offline */
   salesView?: SalesView;
-  /** Which timestamp the date range filters on. Defaults to updatedAt. */
+  /** Which date the selected range applies to. */
   dateBasis?: DateBasis;
 }
 
@@ -52,6 +52,7 @@ export const useReports = () => {
     }
 
     const blob = result;
+    const filename = [request.reportType, request.period, request.dateBasis, Date.now()].filter(Boolean).join('_');
 
     // Handle JSON format differently
     if (request.format === "json") {
@@ -64,7 +65,7 @@ export const useReports = () => {
       const url = window.URL.createObjectURL(jsonBlob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${request.reportType}_${request.period}_${Date.now()}.json`;
+      link.download = `${filename}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -83,7 +84,7 @@ export const useReports = () => {
     else if (request.format === "excel") extension = "xlsx";
     else if (request.format === "csv") extension = "csv";
 
-    link.download = `${request.reportType}_${request.period}_${Date.now()}.${extension}`;
+    link.download = `${filename}.${extension}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -91,7 +92,7 @@ export const useReports = () => {
   };
 
   const downloadBranchStaffReport = async (
-    request: Pick<DownloadReportRequest, 'period' | 'format' | 'startDate' | 'endDate'>,
+    request: Pick<DownloadReportRequest, 'period' | 'format' | 'startDate' | 'endDate' | 'dateBasis'>,
   ) => {
     const result = await fetchData({
       method: 'POST',
@@ -108,11 +109,26 @@ export const useReports = () => {
     const url = window.URL.createObjectURL(result);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `staff_report_${request.period}_${Date.now()}.xlsx`;
+    link.download = [`staff_report_${request.period}`, request.dateBasis, Date.now()].filter(Boolean).join('_') + '.xlsx';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
+  };
+
+  /**
+   * Generate staff performance / product success rates for the logged-in user's branch
+   */
+  const generateBranchStaffReport = async (
+    request: Pick<GenerateReportRequest, 'period' | 'startDate' | 'endDate' | 'dateBasis'>,
+  ) => {
+    const result = await fetchData({
+      method: 'POST',
+      endpoint: '/reports/branch/staff-generate',
+      data: request,
+      silent: true,
+    });
+    return result;
   };
 
   /**
@@ -229,6 +245,7 @@ export const useReports = () => {
     generateReport,
     downloadReport,
     downloadBranchStaffReport,
+    generateBranchStaffReport,
     generateSalesReport,
     generateProfitLossReport,
     generateInventoryReport,

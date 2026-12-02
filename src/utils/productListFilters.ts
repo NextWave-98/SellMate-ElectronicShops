@@ -26,6 +26,30 @@ export function normalizeLocationFilter(locationId?: string): string | undefined
   return locationId;
 }
 
+/** Product list/detail APIs historically used mixed stock field names. */
+export function resolveProductStockQuantity(product: {
+  totalInventory?: number | null;
+  totalAvailable?: number | null;
+  inventorySummary?: {
+    totalQuantity?: number | null;
+    totalInventory?: number | null;
+    totalAvailable?: number | null;
+  } | null;
+}): number {
+  const summary = product.inventorySummary;
+  const candidates = [
+    summary?.totalQuantity,
+    summary?.totalInventory,
+    product.totalInventory,
+  ];
+  for (const value of candidates) {
+    if (value !== undefined && value !== null && !Number.isNaN(Number(value))) {
+      return Number(value);
+    }
+  }
+  return 0;
+}
+
 export function resolveInventoryMinStock(item: {
   minStockLevel?: number | null;
   product?: { minStockLevel?: number | null };

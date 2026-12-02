@@ -1,3 +1,4 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /**
  * Quantity formatting and parsing for products sold by weight, volume or length.
  *
@@ -99,11 +100,19 @@ export function formatQty(quantity: number, p?: UomProduct | null): string {
   return `${q.toFixed(decimalsOf(p))} ${unit.toLowerCase()}`;
 }
 
+/** Always include the unit label for stock screens: "3 pcs", "250 g", "1.500 kg". */
+export function formatQtyWithUnit(quantity: number, p?: UomProduct | null): string {
+  if (!isWeighted(p) || unitOf(p) === 'PCS') {
+    return `${formatQty(quantity, p)} pcs`;
+  }
+  return formatQty(quantity, p);
+}
+
 /** "Rs. 1,250.00 / kg"   the label a weighted product needs on its price. */
 export function formatUnitPrice(price: number, p?: UomProduct | null): string {
   const amount = new Intl.NumberFormat('en-LK', {
     style: 'currency',
-    currency: 'LKR',
+    currency: getCurrencyCode(),
     minimumFractionDigits: 2,
   }).format(num(price));
   return isWeighted(p) ? `${amount} / ${unitOf(p).toLowerCase()}` : amount;
@@ -111,6 +120,18 @@ export function formatUnitPrice(price: number, p?: UomProduct | null): string {
 
 /** Round to the 3 decimals the quantity columns store. */
 export const roundQty = (q: number): number => Math.round(num(q) * 1000) / 1000;
+
+/** Parse a quantity input field (allows decimals for weighted products). */
+export function parseQtyInput(raw: string): number {
+  const n = Number.parseFloat(raw);
+  return Number.isFinite(n) ? roundQty(n) : 0;
+}
+
+/** Short label for qty fields, e.g. "Quantity (kg)" or "Quantity". */
+export function qtyFieldLabel(p?: UomProduct | null, prefix = 'Quantity'): string {
+  if (!isWeighted(p)) return prefix;
+  return `${prefix} (${unitOf(p).toLowerCase()})`;
+}
 
 /** Snap a typed quantity to the product's step, never below its minimum. */
 export function snapQty(quantity: number, p?: UomProduct | null): number {

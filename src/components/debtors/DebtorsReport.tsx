@@ -1,4 +1,6 @@
+import { getCurrencyCode, getClientRegion } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RefreshCw,
@@ -85,14 +87,14 @@ const PAYMENT_METHODS = [
 ] as const;
 
 const fmt = (n: number | string) =>
-  `Rs. ${Number(n || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`;
+  `${getCurrencyCode()} ${formatMoneyAmount(Number(n || 0))}`;
 
 const moneyNum = (n: number | string) =>
-  Number(n || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  Number(n || 0).toLocaleString(getClientRegion().locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const todayISO = () => {
   try {
-    return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
+    return new Date().toLocaleDateString('en-CA', { timeZone: getClientRegion().timezone });
   } catch {
     return new Date().toISOString().slice(0, 10);
   }
@@ -129,7 +131,7 @@ function buildDetailedCsv(opts: {
 
   push('Accounts Receivable Statements as at', opts.asOf);
   if (opts.businessLabel) push('Business / Branch', opts.businessLabel);
-  push('Generated', new Date().toLocaleString('en-LK'));
+  push('Generated', new Date().toLocaleString(getClientRegion().locale));
   push('');
 
   // ── Sheet: Summary ──
@@ -214,7 +216,7 @@ function buildDetailedCsv(opts: {
     );
     for (const l of st.lines) {
       push(
-        l.date ? new Date(l.date).toLocaleDateString('en-LK') : '',
+        l.date ? new Date(l.date).toLocaleDateString(getClientRegion().locale) : '',
         l.type === 'SALE' ? 'Invoice / Sale' : 'Payment',
         l.ref,
         l.saleNumber || '',
@@ -456,7 +458,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
       // Prefer already-open tabs first, then fetch remaining customers
       const keys = rows.map((r) => r.customerKey);
       for (const key of keys) {
-        let st = statementsByKey[key];
+        let st: StatementData | undefined = statementsByKey[key];
         if (!st) {
           const fetched = await getDebtorsStatement({
             customerKey: key,
@@ -513,7 +515,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
 
   const printActive = () => {
     const money = (n: number) =>
-      `Rs. ${Number(n || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`;
+      `${getCurrencyCode()} ${formatMoneyAmount(Number(n || 0))}`;
     let html = '';
     if (activeTab === 'summary') {
       html += `<h1>Accounts Receivable Statements as at ${asOf}</h1>`;
@@ -532,7 +534,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
       html += `<p><b>Summary of Balance</b> — Total ${money(st.summary.total)} | 0–30 ${money(st.summary['0-30'])} | 30–60 ${money(st.summary['31-60'])} | 60–90 ${money(st.summary['61-90'])} | Over 90 ${money(st.summary['90+'])}</p>`;
       html += `<table><tr><th>Date</th><th>Type</th><th>Invoice / Ref</th><th>Debit</th><th>Credit</th><th>Running</th><th>Age</th><th>Bucket</th></tr>`;
       st.lines.forEach((l) => {
-        html += `<tr><td>${l.date ? new Date(l.date).toLocaleDateString('en-LK') : ''}</td><td>${l.type}</td><td>${l.ref}</td><td style="text-align:right">${l.debit ? money(l.debit) : ''}</td><td style="text-align:right">${l.credit ? money(l.credit) : ''}</td><td style="text-align:right">${money(l.runningBalance || 0)}</td><td>${l.ageDays ?? ''}</td><td>${l.bucket || ''}</td></tr>`;
+        html += `<tr><td>${l.date ? new Date(l.date).toLocaleDateString(getClientRegion().locale) : ''}</td><td>${l.type}</td><td>${l.ref}</td><td style="text-align:right">${l.debit ? money(l.debit) : ''}</td><td style="text-align:right">${l.credit ? money(l.credit) : ''}</td><td style="text-align:right">${money(l.runningBalance || 0)}</td><td>${l.ageDays ?? ''}</td><td>${l.bucket || ''}</td></tr>`;
       });
       html += '</table>';
     } else {
@@ -554,7 +556,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
           onClick={() => setActiveTab('summary')}
           className={`relative shrink-0 rounded-t-md border border-b-0 px-4 py-2 text-sm font-medium transition-colors ${
             activeTab === 'summary'
-              ? 'z-10 -mb-px border-gray-300 bg-white text-[#1e3a8a]'
+              ? 'z-10 -mb-px border-gray-300 bg-white text-brand-orange'
               : 'border-transparent bg-[#e8e8e8] text-gray-600 hover:bg-[#eee]'
           }`}
         >
@@ -567,7 +569,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
             onClick={() => setActiveTab(tab.key)}
             className={`group relative flex shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-3 py-2 text-sm transition-colors ${
               activeTab === tab.key
-                ? 'z-10 -mb-px border-gray-300 bg-white text-[#1e3a8a] font-medium'
+                ? 'z-10 -mb-px border-gray-300 bg-white text-brand-orange font-medium'
                 : 'border-transparent bg-[#e8e8e8] text-gray-600 hover:bg-[#eee]'
             }`}
             title={tab.label}
@@ -620,7 +622,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
               type="button"
               onClick={() => void exportActiveCsv()}
               disabled={!rows.length || exportingFull}
-              className="flex items-center gap-2 rounded-lg bg-[#1e3a8a] px-4 py-2 text-white hover:bg-[#1e3a8a]/90 disabled:opacity-50"
+              className="flex items-center gap-2 rounded-lg bg-brand-orange px-4 py-2 text-white hover:bg-brand-orange-dark disabled:opacity-50"
             >
               {exportingFull ? (
                 <RefreshCw className="h-4 w-4 animate-spin" />
@@ -677,7 +679,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
               setActiveTab('summary');
               loadSummary();
             }}
-            className="rounded-lg bg-[#1e3a8a] px-4 py-2 text-sm text-white hover:bg-[#1e3a8a]/90"
+            className="rounded-lg bg-brand-orange px-4 py-2 text-sm text-white hover:bg-brand-orange-dark"
           >
             Apply
           </button>
@@ -691,7 +693,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
           <>
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-4">
-                <div className="rounded-lg bg-blue-50 p-2 text-[#1e3a8a]">
+                <div className="rounded-xl bg-brand-orange/10 p-2 text-brand-orange">
                   <DollarSign className="h-5 w-5" />
                 </div>
                 <div>
@@ -762,7 +764,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
                           <button
                             type="button"
                             onClick={() => void openCustomerTab(row)}
-                            className="text-left font-medium text-[#2563eb] underline-offset-2 hover:underline"
+                            className="text-left font-medium text-brand-orange underline-offset-2 hover:underline"
                           >
                             {row.name}
                           </button>
@@ -877,7 +879,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
                         <tr key={`${line.type}-${line.ref}-${i}`} className="hover:bg-gray-50">
                           <td className="whitespace-nowrap px-4 py-3 text-gray-600">
                             {line.date
-                              ? new Date(line.date).toLocaleDateString('en-LK', {
+                              ? new Date(line.date).toLocaleDateString(getClientRegion().locale, {
                                   day: '2-digit',
                                   month: 'short',
                                   year: 'numeric',
@@ -941,9 +943,6 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
       {payDialog && (
         <div
           className="glass-modal-overlay"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !paying) setPayDialog(null);
-          }}
         >
           <div className="glass-modal-panel w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
@@ -995,7 +994,7 @@ export default function DebtorsReport({ mode }: DebtorsReportProps) {
                       <div>
                         <div className="font-semibold text-gray-800">{fmt(p.amount)}</div>
                         <div className="text-[11px] text-gray-400">
-                          {new Date(p.paymentDate || p.createdAt).toLocaleString('en-LK')}
+                          {new Date(p.paymentDate || p.createdAt).toLocaleString(getClientRegion().locale)}
                         </div>
                       </div>
                       <span className="rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-600">

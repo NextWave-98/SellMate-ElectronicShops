@@ -1,3 +1,7 @@
+import useIdentityAccess from '../../../hooks/useIdentityAccess';
+import StructuredAddressFields,{type StructuredAddress} from '../../StructuredAddressFields';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import IdentityDocumentFields, { type IdentityDocument } from '../../IdentityDocumentFields';
 import { useState, useEffect } from 'react';
 import { useFormik } from 'formik';
 import {
@@ -8,11 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import * as Yup from 'yup';
-import { formatSriLankaPhone, isValidSriLankaPhone, toLocalSriLankaPhone } from '../../../utils/phone';
+import { isValidSriLankaPhone } from '../../../utils/phone';
 import useFetch from '../../../hooks/useFetch';
 import { useAuth } from '../../../context/AuthContext';
 
 interface CreateCustomerPayload {
+  addressDetails?:StructuredAddress|null;
+  identityDocument?: IdentityDocument | null;
   name: string;
   email?: string | null;
   phone: string;
@@ -24,6 +30,7 @@ interface CreateCustomerPayload {
   customerType: 'WALK_IN' | 'REGULAR' | 'VIP';
   notes?: string | null;
   isActive: boolean;
+  advanceLimit?: number | null;
 }
 
 interface Branch {
@@ -37,6 +44,7 @@ interface AddCustomerModalProps {
   onClose: () => void;
   onSubmit: (data: CreateCustomerPayload) => Promise<void>;
   initialPhone?: string;
+  initialName?: string;
 }
 
 const validationSchema = Yup.object({
@@ -49,10 +57,10 @@ const validationSchema = Yup.object({
     .optional(),
   phone: Yup.string()
     .required('Phone number is required')
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value)),
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value)),
   alternatePhone: Yup.string()
     .transform((value) => (value?.trim() ? value.trim() : undefined))
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value))
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value))
     .optional(),
   nicNumber: Yup.string()
     .transform((value) => (value?.trim() ? value.trim() : undefined))
@@ -63,7 +71,12 @@ const validationSchema = Yup.object({
     .required('Customer type is required'),
 });
 
-export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPhone }: AddCustomerModalProps) {
+export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPhone, initialName }: AddCustomerModalProps) {
+  const { canManageIdentity } = useIdentityAccess();
+  const [addressDetails,setAddressDetails]=useState<StructuredAddress|null>(null);
+  useEffect(()=>{if(!isOpen)setAddressDetails(null);},[isOpen]);
+  const [identityDocument, setIdentityDocument] = useState<IdentityDocument | null>(null);
+  useEffect(() => { if (!isOpen) setIdentityDocument(null); }, [isOpen]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);
   const { user } = useAuth();
@@ -72,7 +85,7 @@ export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPho
 
   const formik = useFormik({
     initialValues: {
-      name: '',
+      name: initialName || '',
       email: '',
       phone: initialPhone || '',
       alternatePhone: '',
@@ -83,25 +96,31 @@ export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPho
       customerType: 'WALK_IN' as 'WALK_IN' | 'REGULAR' | 'VIP',
       notes: '',
       isActive: true,
+      advanceLimit: '',
     },
     validationSchema,
     onSubmit: async (values) => {
       setIsSubmitting(true);
       try {
         const payload: CreateCustomerPayload = {
+          addressDetails,
+          ...(canManageIdentity ? { identityDocument } : {}),
           name: values.name.trim(),
-          phone: values.phone ? toLocalSriLankaPhone(formatSriLankaPhone(values.phone)) : values.phone.trim(),
+          phone: values.phone ? values.phone.trim() : values.phone.trim(),
           email: values.email.trim() || null,
           alternatePhone: values.alternatePhone
-            ? toLocalSriLankaPhone(formatSriLankaPhone(values.alternatePhone))
+            ? values.alternatePhone.trim()
             : null,
           address: values.address.trim() || null,
           city: values.city.trim() || null,
-          nicNumber: values.nicNumber.trim() || null,
+          ...(canManageIdentity ? { nicNumber: values.nicNumber.trim() || null } : {}),
           branchId: values.branchId || null,
           customerType: values.customerType,
           notes: values.notes.trim() || null,
           isActive: values.isActive,
+          advanceLimit: values.advanceLimit.trim()
+            ? parseFloat(values.advanceLimit)
+            : null,
         };
 
         await onSubmit(payload);
@@ -133,9 +152,12 @@ export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPho
       if (initialPhone) {
         formik.setFieldValue('phone', initialPhone);
       }
+      if (initialName) {
+        formik.setFieldValue('name', initialName);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialPhone, isAdmin]);
+  }, [isOpen, initialPhone, initialName, isAdmin]);
 
   const loadBranches = async () => {
     try {
@@ -248,11 +270,13 @@ export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPho
                 )}
               </div>
 
+                <IdentityDocumentFields value={identityDocument} onChange={setIdentityDocument} />
               {/* NIC Number */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">NIC Number</label>
                 <input
                   type="text"
+                  disabled={!canManageIdentity}
                   name="nicNumber"
                   value={formik.values.nicNumber}
                   onChange={formik.handleChange}
@@ -267,6 +291,28 @@ export default function AddCustomerModal({ isOpen, onClose, onSubmit, initialPho
                 )}
               </div>
 
+              {/* Advance limit override */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Advance limit {getCurrencyCode()}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  name="advanceLimit"
+                  value={formik.values.advanceLimit}
+                  onChange={formik.handleChange}
+                  onBlur={formik.handleBlur}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                  placeholder="Blank = org default"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Optional override of the organization max advance balance.
+                </p>
+              </div>
+
+              <StructuredAddressFields value={addressDetails} onChange={setAddressDetails}/>
               {/* City */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">City</label>

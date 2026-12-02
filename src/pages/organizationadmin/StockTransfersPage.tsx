@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { useStockTransfer } from '../../hooks/useStockTransfer';
 import TransferStatsCards from '../../components/superadmin/stocktransfer/TransferStatsCards';
 import TransferListTable from '../../components/superadmin/stocktransfer/TransferListTable';
 import CreateTransferModal from '../../components/superadmin/stocktransfer/CreateTransferModal';
 import ViewTransferModal from '../../components/superadmin/stocktransfer/ViewTransferModal';
 import type { StockRelease } from '../../types/stockTransfer.types';
+import { confirmDialog } from '@/lib/confirm';
+import toast from 'react-hot-toast';
 
 const StockTransfersPage: React.FC = () => {
   const {
@@ -54,7 +55,8 @@ const StockTransfersPage: React.FC = () => {
     items: Array<{ productId: string; requestedQuantity: number; unitCost?: number; notes?: string }>;
     notes?: string;
   }) => {
-    await createBranchTransfer(data);
+    const { fromBranchId, toBranchId, ...transfer } = data;
+    await createBranchTransfer({ ...transfer, fromLocationId: fromBranchId, toLocationId: toBranchId });
     await loadData();
   };
 
@@ -64,49 +66,49 @@ const StockTransfersPage: React.FC = () => {
   };
 
   const handleApproveTransfer = async (transferId: string) => {
-    if (window.confirm('Are you sure you want to approve this transfer?')) {
+    if (await confirmDialog('Are you sure you want to approve this transfer?')) {
       try {
         await approveStockRelease(transferId);
         await loadData();
       } catch (err) {
         console.error('Failed to approve transfer:', err);
-        alert('Failed to approve transfer. Please try again.');
+        toast.error('Failed to approve transfer. Please try again.');
       }
     }
   };
 
   const handleReleaseTransfer = async (transferId: string) => {
-    if (window.confirm('Are you sure you want to release this stock? This will deduct inventory from the source branch.')) {
+    if (await confirmDialog('Are you sure you want to release this stock? This will deduct inventory from the source branch.')) {
       try {
         await releaseStock(transferId);
         await loadData();
       } catch (err) {
         console.error('Failed to release stock:', err);
-        alert('Failed to release stock. Please try again.');
+        toast.error('Failed to release stock. Please try again.');
       }
     }
   };
 
   const handleReceiveTransfer = async (transferId: string) => {
-    if (window.confirm('Confirm receipt of this stock transfer? This will add inventory to the destination branch.')) {
+    if (await confirmDialog('Confirm receipt of this stock transfer? This will add inventory to the destination branch.')) {
       try {
         await receiveStock(transferId);
         await loadData();
       } catch (err) {
         console.error('Failed to receive stock:', err);
-        alert('Failed to receive stock. Please try again.');
+        toast.error('Failed to receive stock. Please try again.');
       }
     }
   };
 
   const handleCancelTransfer = async (transferId: string) => {
-    if (window.confirm('Are you sure you want to cancel this transfer? This action cannot be undone.')) {
+    if (await confirmDialog('Are you sure you want to cancel this transfer? This action cannot be undone.')) {
       try {
         await cancelStockRelease(transferId);
         await loadData();
       } catch (err) {
         console.error('Failed to cancel transfer:', err);
-        alert('Failed to cancel transfer. Please try again.');
+        toast.error('Failed to cancel transfer. Please try again.');
       }
     }
   };

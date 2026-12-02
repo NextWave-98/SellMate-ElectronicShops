@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, CheckCircle, XCircle, Truck, Package, Search, Filter, ChevronDown } from 'lucide-react';
 import type { StockRelease } from '../../../types/stockTransfer.types';
 import Pagination from '../../common/Pagination';
+import { resolveTransferLocation } from '@/utils/stockTransferBillHtml';
 import {
   Table,
   TableBody,
@@ -20,8 +21,8 @@ interface TransferListTableProps {
   onReceiveTransfer?: (transferId: string) => void;
   onCancelTransfer?: (transferId: string) => void;
   // Controlled pagination props
-  currentPage: number;
-  itemsPerPage: number;
+  currentPage?: number;
+  itemsPerPage?: number;
   totalItems?: number; // optional: fallback to local count
   totalPages?: number; // optional: fallback to computed pages
   onPageChange?: (page: number) => void;
@@ -79,12 +80,21 @@ const TransferListTable: React.FC<TransferListTableProps> = (props) => {
     });
   };
 
+  const locName = (transfer: StockRelease, side: 'from' | 'to') => {
+    const resolved =
+      side === 'from'
+        ? resolveTransferLocation(transfer.fromLocation, (transfer as any).fromBranch)
+        : resolveTransferLocation(transfer.toLocation, (transfer as any).toBranch);
+    return resolved.name;
+  };
+
   // Filter transfers
   const filteredTransfers = (Array.isArray(transfers) ? transfers : []).filter((transfer) => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch =
-      transfer.releaseNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      transfer.fromBranch?.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      transfer.toBranch?.name.toLowerCase().includes(searchTerm.toLowerCase());
+      transfer.releaseNumber.toLowerCase().includes(q) ||
+      locName(transfer, 'from').toLowerCase().includes(q) ||
+      locName(transfer, 'to').toLowerCase().includes(q);
 
     const matchesStatus = statusFilter === 'ALL' || transfer.status === statusFilter;
 
@@ -103,10 +113,10 @@ const TransferListTable: React.FC<TransferListTableProps> = (props) => {
         comparison = a.status.localeCompare(b.status);
         break;
       case 'source':
-        comparison = (a.fromBranch?.name || '').localeCompare(b.fromBranch?.name || '');
+        comparison = locName(a, 'from').localeCompare(locName(b, 'from'));
         break;
       case 'destination':
-        comparison = (a.toBranch?.name || '').localeCompare(b.toBranch?.name || '');
+        comparison = locName(a, 'to').localeCompare(locName(b, 'to'));
         break;
     }
 
@@ -265,12 +275,32 @@ const TransferListTable: React.FC<TransferListTableProps> = (props) => {
                     </span>
                   </TableCell>
                   <TableCell>
-                    <div className="text-sm text-gray-900">{transfer.fromBranch?.name}</div>
-                    <div className="text-xs text-gray-500">{transfer.fromBranch?.location}</div>
+                    {(() => {
+                      const from = resolveTransferLocation(
+                        transfer.fromLocation,
+                        (transfer as any).fromBranch,
+                      );
+                      return (
+                        <>
+                          <div className="text-sm text-gray-900">{from.name}</div>
+                          <div className="text-xs text-gray-500">{from.code || from.address}</div>
+                        </>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell>
-                    <div className="text-sm text-gray-900">{transfer.toBranch?.name}</div>
-                    <div className="text-xs text-gray-500">{transfer.toBranch?.location}</div>
+                    {(() => {
+                      const to = resolveTransferLocation(
+                        transfer.toLocation,
+                        (transfer as any).toBranch,
+                      );
+                      return (
+                        <>
+                          <div className="text-sm text-gray-900">{to.name}</div>
+                          <div className="text-xs text-gray-500">{to.code || to.address}</div>
+                        </>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell>
                     {transfer.items?.length || 0} item{transfer.items?.length !== 1 ? 's' : ''}

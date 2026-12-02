@@ -1,5 +1,14 @@
+import { isComposingOrUnicodeKey } from "../../utils/barcodeKeyboard";
+import { useNavigate, useLocation as useRouteLocation } from "react-router-dom";
+import usePosTax from '@/hooks/usePosTax';
+import { calculateDocumentTax } from '@/utils/taxPolicy';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { todayColombo } from '../../utils/dateUtils';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import UsedProductsModal, { type UsedProductInput } from "../../components/branch/pos/UsedProductsModal";
+import { formatMoneyAmount } from '@/utils/currency';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "../../context/AuthContext";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useInventory } from "../../hooks/useInventory";
@@ -7,6 +16,7 @@ import useSales from "../../hooks/useSales";
 import useFreeOffer, { type FreeOfferItem } from "../../hooks/useFreeOffer";
 import { computeFreeEntitlement } from "../../utils/freeOffer.util";
 import SelectFreeItemsModal, { type FreePickRow } from "../../components/branch/pos/SelectFreeItemsModal";
+import DenominationCounter, { sumDenominations } from "../../components/common/DenominationCounter";
 import useCustomer from "../../hooks/useCustomer";
 import SaleJobFields, { type SaleJobFormValue } from "../../components/sales/SaleJobFields";
 import {
@@ -59,13 +69,32 @@ import {
   Gift,
   Camera,
   Send,
+  Ban,
+  UserPlus,
+  SlidersHorizontal,
+  Eye,
+  EyeOff,
+  Maximize2,
 } from "lucide-react";
+import AddCustomerModal from "../../components/superadmin/customers/AddCustomerModal";
+import VariantFilterModal from "../../components/branch/pos/VariantFilterModal";
+import {
+  countVariantSelections,
+  type VariantFilterSelection,
+} from "../../components/branch/pos/variantFilterSelection";
+import type { VariantFilterGroup } from "../../hooks/useInventory";
 import toast from "react-hot-toast";
 import { formatCurrency } from "../../utils/currency";
+import {
+  computeSequentialPercentDiscount,
+  formatDiscountPercentLabel,
+} from "../../utils/posBillDiscount";
 import useBarcode from "../../hooks/useBarcode";
 import type { ScannedProduct } from "../../hooks/useBarcode";
 import BarcodeScannerModal from "../../components/common/BarcodeScannerModal";
 import BarcodeProductSelectModal from "../../components/common/BarcodeProductSelectModal";
+import CancelSaleModal from "../../components/sales/CancelSaleModal";
+import type { Sale } from "../../types/sales.types";
 import { useLocation } from "../../hooks/useLocation";
 import PrintOptionsModal from "../../components/branch/pos/PrintOptionsModal";
 import ShareBillModal from "../../components/branch/pos/ShareBillModal";
@@ -94,8 +123,10 @@ import usePosExpense, {
   type PosDaySummary,
   type PosExpenseRecord,
 } from "../../hooks/usePosExpense";
+import { useAccountingMethods } from "../../hooks/useAccountingMethods";
 import useCourier, { CourierMode } from "../../hooks/useCourier";
 import useBusinessProfile from "../../hooks/useBusinessProfile";
+import { useCanViewCashDrawerBalance } from "../../hooks/useCanViewCashDrawerBalance";
 import {
   clearCustomerDisplay,
   createCustomerDisplaySessionId,
@@ -148,6 +179,8 @@ interface Product {
   warrantyMonths?: number;
   productCode?: string;
   isService?: boolean;
+  requiresUsedProducts?: boolean;
+  isMadeToOrder?: boolean;
   isReload?: boolean;
   sellBy?: SellBy;
   unitOfMeasure?: UnitOfMeasure;
@@ -159,10 +192,14 @@ interface Product {
 type LineDiscountType = "FIXED" | "PERCENTAGE";
 
 interface CartItem {
+  usedProducts?: UsedProductInput[];
   id: string;
   productId: string;
   name: string;
   price: number;
+  /** Catalogue retail / wholesale prices, so the Retail ⇄ Wholesale switch can reprice the line. */
+  retailPrice?: number;
+  wholesalePrice?: number;
   trackSerials?: boolean;
   costPrice?: number;
   quantity: number;
@@ -171,6 +208,8 @@ interface CartItem {
   image?: string;
   warrantyMonths?: number;
   isService?: boolean;
+  requiresUsedProducts?: boolean;
+  isMadeToOrder?: boolean;
   isReload?: boolean;
   reloadPhone?: string;
   sellBy?: SellBy;
@@ -203,6 +242,21 @@ interface CartItem {
   freeOfferName?: string;
   freeOfferBuyQty?: number;
   freeOfferFreeQty?: number;
+}
+
+/**
+ * Catalogued at selling 0 / cost 0 and charged 0 (e.g. the A4 sheet used by a
+ * photocopy service): the sale deducts its stock, but the backend leaves the
+ * line off every printed and shared bill.
+ */
+function isStockOnlyLine(item: CartItem): boolean {
+  return (
+    !item.isFreeItem &&
+    !item.isReload &&
+    Number(item.retailPrice ?? item.price) === 0 &&
+    Number(item.costPrice ?? 0) === 0 &&
+    Number(item.price) === 0
+  );
 }
 
 /**
@@ -284,6 +338,67 @@ function WarrantyMonthsPicker({
   );
 }
 
+/**
+ * Number field for a cart line that keeps the typed text as a draft and only
+ * commits on Enter / blur, so the cashier can clear it and type "15" without
+ * the line being removed or a stock toast firing on every keystroke.
+ */
+function CartNumberInput({
+  value,
+  onCommit,
+  min = 0,
+  step = "any",
+  className,
+  ariaLabel,
+  title,
+}: {
+  value: number;
+  onCommit: (next: number) => void;
+  min?: number;
+  step?: string;
+  className?: string;
+  ariaLabel: string;
+  title?: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelRef = useRef(false);
+
+  const commit = () => {
+    const cancelled = cancelRef.current;
+    cancelRef.current = false;
+    setDraft(null);
+    if (cancelled || draft === null) return;
+    const next = Number(draft);
+    if (draft.trim() === "" || !Number.isFinite(next) || next < min) return;
+    if (next !== value) onCommit(next);
+  };
+
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      min={min}
+      step={step}
+      aria-label={ariaLabel}
+      title={title}
+      value={draft ?? String(value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          cancelRef.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
 function lineDiscountLkr(item: {
   price: number;
   quantity: number;
@@ -314,9 +429,11 @@ function cartLineTotal(item: {
 function isWarrantyCartLine(item: {
   warrantyMonths?: number;
   isService?: boolean;
+  requiresUsedProducts?: boolean;
+  isMadeToOrder?: boolean;
   isReload?: boolean;
 }): boolean {
-  return (item.warrantyMonths || 0) > 0 && !item.isService && !item.isReload;
+  return (item.warrantyMonths || 0) > 0 && !item.isService && !item.isMadeToOrder && !item.isReload;
 }
 
 /**
@@ -338,6 +455,8 @@ function serialCount(value?: string): number {
 function isWarrantyIssuingLine(item: {
   warrantyMonths?: number;
   isService?: boolean;
+  requiresUsedProducts?: boolean;
+  isMadeToOrder?: boolean;
   isReload?: boolean;
   issueWarranty?: boolean;
 }): boolean {
@@ -345,10 +464,27 @@ function isWarrantyIssuingLine(item: {
 }
 
 function normalizeCustomerResult(raw: CustomerResult): CustomerResult {
-  const row = raw as CustomerResult & { loyalty_points?: number };
+  const row = raw as CustomerResult & {
+    loyalty_points?: number;
+    advance_limit?: number | null;
+    effective_limit?: number | null;
+    outstanding_advance?: number;
+    remaining_advance?: number | null;
+  };
+  const numOrNull = (v: unknown): number | null => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
   return {
     ...raw,
     loyaltyPoints: Number(row.loyaltyPoints ?? row.loyalty_points ?? 0),
+    advanceLimit: numOrNull(row.advanceLimit ?? row.advance_limit),
+    effectiveLimit: numOrNull(row.effectiveLimit ?? row.effective_limit),
+    outstandingAdvance: Number(
+      row.outstandingAdvance ?? row.outstanding_advance ?? 0,
+    ),
+    remainingAdvance: numOrNull(row.remainingAdvance ?? row.remaining_advance),
   };
 }
 
@@ -368,6 +504,8 @@ interface InventoryItem {
     warrantyMonths?: number;
     productCode?: string;
     isService?: boolean;
+    requiresUsedProducts?: boolean;
+    isMadeToOrder?: boolean;
     isReload?: boolean;
     trackSerials?: boolean;
     discountInfo?: {
@@ -391,6 +529,10 @@ interface CustomerResult {
   address?: string;
   city?: string;
   loyaltyPoints?: number;
+  advanceLimit?: number | null;
+  effectiveLimit?: number | null;
+  outstandingAdvance?: number;
+  remainingAdvance?: number | null;
 }
 
 interface LocationDetails {
@@ -406,9 +548,26 @@ type CheckoutStep = "cart" | "customer" | "payment" | "success";
 type QuickPosLayout = "classic" | "checkout";
 
 const QUICK_POS_LAYOUT_KEY = "gadgetchain_quick_pos_layout";
+const QUICK_POS_HIDE_RECENT_SALES_KEY = "gadgetchain_quick_pos_hide_recent_sales";
 
 function parseQuickPosLayout(value: string | null | undefined): QuickPosLayout | null {
   return value === "checkout" || value === "classic" ? value : null;
+}
+
+function readHideRecentSales(): boolean {
+  try {
+    return localStorage.getItem(QUICK_POS_HIDE_RECENT_SALES_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function persistHideRecentSales(hidden: boolean) {
+  try {
+    localStorage.setItem(QUICK_POS_HIDE_RECENT_SALES_KEY, hidden ? "1" : "0");
+  } catch {
+    // ignore private mode
+  }
 }
 
 function readQuickPosLayout(): QuickPosLayout {
@@ -459,6 +618,7 @@ interface SplitTenderRow {
   id: string;
   method: SplitPayMethod;
   amount: string;
+  accountingMethod?: string;
 }
 
 interface RecentPosSale {
@@ -489,6 +649,11 @@ interface SaleResult {
 const SCANNER_HID_THRESHOLD_MS = 45;
 const SCANNER_RESET_AFTER_MS = 400;
 const SCANNER_MIN_LENGTH = 4;
+// Scanners configured WITHOUT an Enter suffix: once a burst of scanner-speed
+// keys stops for this long, treat it as a finished scan (no Enter needed).
+const SCANNER_IDLE_COMMIT_MS = 120;
+// Max gap between keys for a burst to count as a scanner (auto-commit only).
+const SCANNER_AUTO_MAX_GAP_MS = 60;
 const COURIER_TRACKING_MIN_LENGTH = 4;
 const POS_OPEN_CART_BACKUP_KEY = "gadgetchain_pos_open_cart";
 
@@ -498,6 +663,87 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
   return target.isContentEditable;
 }
+
+/** Full Quick POS hotkey map  keep help modal and keydown handler in sync. */
+const QUICK_POS_SHORTCUT_SECTIONS: {
+  title: string;
+  rows: { action: string; keys: string }[];
+}[] = [
+  {
+    title: "Focus & lines",
+    rows: [
+      { action: "This help", keys: "F1 / ?" },
+      { action: "Product search", keys: "F4" },
+      { action: "Newest line qty +", keys: "F2" },
+      { action: "Newest line qty −", keys: "F3" },
+      { action: "Customer search", keys: "F6" },
+      { action: "Camera barcode scan", keys: "F5 / Shift+S" },
+    ],
+  },
+  {
+    title: "Checkout flow",
+    rows: [
+      { action: "Open checkout / next step", keys: "F9" },
+      { action: "Back", keys: "Esc" },
+      { action: "Complete sale (payment step)", keys: "F10 / Shift+Enter" },
+      { action: "Express cash (walk-in)", keys: "Shift+E" },
+      { action: "Express card (walk-in)", keys: "Shift+D" },
+    ],
+  },
+  {
+    title: "Cart & quotes",
+    rows: [
+      { action: "Clear cart", keys: "Shift+C" },
+      { action: "Hold / park cart", keys: "Shift+H" },
+      { action: "Open parked carts", keys: "Shift+P" },
+      { action: "Save quote", keys: "Shift+Q" },
+      { action: "Open quotes", keys: "Shift+O" },
+      { action: "AI product list scan", keys: "Shift+A" },
+    ],
+  },
+  {
+    title: "Modes & tools",
+    rows: [
+      { action: "POS return", keys: "Shift+R" },
+      { action: "Exchange", keys: "Shift+X" },
+      { action: "Retail / wholesale", keys: "Shift+W" },
+      { action: "Recent sales", keys: "Shift+T" },
+      { action: "Cash register", keys: "Shift+G" },
+      { action: "Classic / checkout layout", keys: "Shift+L" },
+      { action: "Customer display", keys: "Shift+M" },
+      { action: "Advance / job sale", keys: "Shift+J" },
+      { action: "Split tender", keys: "Shift+B" },
+    ],
+  },
+  {
+    title: "Payment method (payment step)",
+    rows: [
+      { action: "Cash", keys: "1" },
+      { action: "Card", keys: "2" },
+      { action: "Bank transfer", keys: "3" },
+      { action: "KoKo", keys: "4" },
+      { action: "MintPay", keys: "5" },
+      { action: "Pazy", keys: "6" },
+    ],
+  },
+  {
+    title: "Catalog filter",
+    rows: [
+      { action: "All items", keys: "Alt+1" },
+      { action: "Products only", keys: "Alt+2" },
+      { action: "Services only", keys: "Alt+3" },
+      { action: "Reload products", keys: "Alt+4" },
+    ],
+  },
+  {
+    title: "Notes",
+    rows: [
+      { action: "Plain Enter = barcode scanner only", keys: "—" },
+      { action: "Express pay = walk-in cart only", keys: "—" },
+      { action: "Type in a field → Shift keys paused", keys: "—" },
+    ],
+  },
+];
 
 const normalizeCourierTrackingScan = (raw: string): string => {
   return raw.replace(/[\r\n\t]/g, "").trim().toUpperCase();
@@ -516,6 +762,8 @@ const mapScannedToProduct = (scanned: ScannedProduct): Product => ({
   warrantyMonths: scanned.warrantyMonths ?? 0,
   productCode: scanned.productCode,
   isService: scanned.isService ?? false,
+  isMadeToOrder: scanned.isMadeToOrder ?? false,
+  requiresUsedProducts: scanned.requiresUsedProducts ?? false,
 });
 
 // ─── Step indicator ───────────────────────────────────────────────────────────
@@ -540,7 +788,7 @@ const StepBar: React.FC<{ current: CheckoutStep }> = ({ current }) => {
               i < ci
                 ? "bg-green-100 text-green-700"
                 : i === ci
-                  ? "bg-[#1e3a8a] text-white"
+                  ? "bg-brand-orange text-primary-foreground"
                   : "bg-gray-100 text-gray-400"
             }`}
           >
@@ -564,21 +812,29 @@ const StepBar: React.FC<{ current: CheckoutStep }> = ({ current }) => {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-const QuickPOSPage: React.FC = () => {
+type QuickPOSPageProps = {
+  /** Out-of-stock pre-order till: catalog shows OOS products only; sales are AWAITING_STOCK. */
+  preOrderMode?: boolean;
+};
+
+const QuickPOSPage: React.FC<QuickPOSPageProps> = ({ preOrderMode = false }) => {
   const { user } = useAuth();
-  const { hasCourierAccess } = usePermissions();
+  const { hasCourierAccess, canViewProductCost } = usePermissions();
+  const canViewCashBalance = useCanViewCashDrawerBalance();
   const canUseCourier = hasCourierAccess();
-  const { getAllInventory } = useInventory();
+  const { getAllInventory, getVariantFilterOptions } = useInventory();
   const {
     createSale,
     updateSale,
     downloadInvoice,
     getSaleById,
     getPosSaleById,
+    getPosStaffOptions,
     printAcknowledgement,
     silentPrintInvoice,
     getSales,
     getESCPOSData,
+    cancelSale,
   } = useSales();
   const { tryPrintESCPOS } = usePrinter();
   const { searchCustomers, createCustomer } = useCustomer();
@@ -611,8 +867,14 @@ const QuickPOSPage: React.FC = () => {
     usePosExpense();
 
   const isOrgAdmin = !user?.locationId && !user?.branchId;
+  const navigate = useNavigate();
+  const routeLocation = useRouteLocation();
+  const openAllOrders = () => navigate(routeLocation.pathname.startsWith('/superadmin') ? '/superadmin/orders/monitor' : `/${routeLocation.pathname.split('/')[1]}/orders`);
 
   // ── Products
+  const configuredTax = usePosTax();
+  const [editingTax, setEditingTax] = useState<{ mode?: 'NONE' | 'INCLUSIVE' | 'EXCLUSIVE'; rate: number } | null>(null);
+  const posTax = editingTax || configuredTax;
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [hasLoadedProducts, setHasLoadedProducts] = useState(false);
@@ -621,7 +883,19 @@ const QuickPOSPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedItemType, setSelectedItemType] = useState<
     "all" | "products" | "services" | "reload"
-  >("all");
+  >(preOrderMode ? "products" : "all");
+  const [variantFilters, setVariantFilters] = useState<VariantFilterSelection>({});
+  const [variantGroups, setVariantGroups] = useState<VariantFilterGroup[]>([]);
+  const [loadingVariantGroups, setLoadingVariantGroups] = useState(false);
+  const [showVariantFilter, setShowVariantFilter] = useState(false);
+  // Services and reload items have no variants, so the filter only applies to goods.
+  const variantFilterApplies =
+    selectedItemType === "all" || selectedItemType === "products";
+  const variantFilterCount = variantFilterApplies
+    ? countVariantSelections(variantFilters)
+    : 0;
+  const variantFiltersParam =
+    variantFilterCount > 0 ? JSON.stringify(variantFilters) : "";
   const [productPage, setProductPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [totalProducts, setTotalProducts] = useState(0);
@@ -633,6 +907,7 @@ const QuickPOSPage: React.FC = () => {
   // ── Location selector (org admin only)
   const [locations, setLocations] = useState<LocationDetails[]>([]);
   const [selectedLocationId, setSelectedLocationId] = useState<string>("");
+  const posLocationId = user?.locationId || user?.branchId || selectedLocationId;
   const [selectedLocationDetails, setSelectedLocationDetails] =
     useState<LocationDetails | null>(null);
 
@@ -654,7 +929,7 @@ const QuickPOSPage: React.FC = () => {
     [resolvePrinterConf, posSettings.defaultFormat],
   );
 
-  // Only for the drawer overlay — memoised so the POS screen's frequent
+  // Only for the drawer overlay  memoised so the POS screen's frequent
   // re-renders do not re-parse localStorage each time.
   const drawerPrinterConf = useMemo(
     () => resolvePrinterConf(),
@@ -670,19 +945,40 @@ const QuickPOSPage: React.FC = () => {
   const scannerBufferRef = useRef("");
   const scannerLastTimeRef = useRef(0);
   const productSearchInputRef = useRef<HTMLInputElement>(null);
+  const customerSearchInputRef = useRef<HTMLInputElement>(null);
+  const scannerMaxGapRef = useRef(0);
+  const scannerTargetRef = useRef<EventTarget | null>(null);
+  const scannerIdleTimerRef = useRef<number | null>(null);
+  const scannerAutoCommitAtRef = useRef(0);
+  // Cart list scroll container   newest line is shown at the top.
+  const cartListRef = useRef<HTMLDivElement>(null);
+  // "Sale by": staff member the sale is credited to (Sale.soldById).
+  // "" = the logged-in user. Reset after every sale (clearCart).
+  const [saleAssigneeId, setSaleAssigneeId] = useState("");
+  const [saleStaffOptions, setSaleStaffOptions] = useState<
+    Array<{ id: string; name: string; role?: string | null }>
+  >([]);
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const [showHeldCarts, setShowHeldCarts] = useState(false);
+  const [showCartExpanded, setShowCartExpanded] = useState(false);
   const [heldCarts, setHeldCarts] = useState<PosHeldCartRecord[]>([]);
   const [holdingCart, setHoldingCart] = useState(false);
+  const [showHoldNoteModal, setShowHoldNoteModal] = useState(false);
+  const [holdNoteDraft, setHoldNoteDraft] = useState("");
   const cartBackupRestoredRef = useRef(false);
 
   // ── Cart
   const [cart, setCart] = useState<CartItem[]>([]);
-  const { getActiveFreeOffers } = useFreeOffer();
+  const [usedProductsLineId, setUsedProductsLineId] = useState<string | null>(null);
+  const usedProductsLine = cart.find(item => item.id === usedProductsLineId);
+  const { getActiveFreeOffers, getFreeOfferStock } = useFreeOffer();
   const [activeFreeOffers, setActiveFreeOffers] = useState<FreeOfferItem[]>([]);
   const [freePickerOffer, setFreePickerOffer] = useState<FreeOfferItem | null>(null);
   const [freePickerEntitlement, setFreePickerEntitlement] = useState(0);
-  const [freePickerRows, setFreePickerRows] = useState<FreePickRow[]>([]);
+  const [freePickerStock, setFreePickerStock] = useState<
+    Record<string, number> | "error" | null
+  >(null);
+  const [originalEditStock, setOriginalEditStock] = useState(() => new Map<string, number>());
   const [skippedFreeOfferIds, setSkippedFreeOfferIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -701,7 +997,7 @@ const QuickPOSPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-    // Mount once — avoid fetchData identity loops.
+    // Mount once  avoid fetchData identity loops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -713,30 +1009,57 @@ const QuickPOSPage: React.FC = () => {
         next.delete(offer.id);
         return next;
       });
-      const existingFree = cart.filter(
-        (l) => l.isFreeItem && l.freeOfferId === offer.id,
-      );
-      const rows: FreePickRow[] = (offer.eligibleItems || []).map((ei) => {
-        const productId = ei.productId;
-        const name = ei.product?.name || productId;
-        const catalog = products.find(
-          (p) => p.id === productId || p.productId === productId,
-        );
-        const stock = Number(catalog?.stock ?? 0);
-        const prev = existingFree.find((l) => l.productId === productId);
-        return {
-          productId,
-          name,
-          stock,
-          quantity: prev ? Number(prev.quantity) : 0,
-        };
-      });
+      setFreePickerStock(null);
       setFreePickerOffer(offer);
       setFreePickerEntitlement(entitlement);
-      setFreePickerRows(rows);
     },
-    [cart, products],
+    [],
   );
+
+  useEffect(() => {
+    if (!freePickerOffer) return;
+    let cancelled = false;
+    setFreePickerStock(null);
+    getFreeOfferStock(freePickerOffer.id, posLocationId || undefined)
+      .then((stock) => {
+        if (!cancelled) setFreePickerStock(stock ?? "error");
+      })
+      .catch(() => {
+        if (!cancelled) setFreePickerStock("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [freePickerOffer, getFreeOfferStock, posLocationId]);
+
+  const freePickerRows = useMemo<FreePickRow[]>(() => {
+    if (!freePickerOffer || !freePickerStock || freePickerStock === "error") return [];
+
+    const cartUsage = new Map<string, number>();
+    const currentSelection = new Map<string, number>();
+    for (const line of cart) {
+      const quantities = line.isFreeItem && line.freeOfferId === freePickerOffer.id
+        ? currentSelection
+        : cartUsage;
+      quantities.set(line.productId, (quantities.get(line.productId) ?? 0) + line.quantity);
+    }
+
+    let remainingEntitlement = freePickerEntitlement;
+    return (freePickerOffer.eligibleItems ?? []).map(({ productId, product }) => {
+      const stock = Math.max(0, roundQty(
+        (freePickerStock[productId] ?? 0) +
+        (originalEditStock.get(productId) ?? 0) -
+        (cartUsage.get(productId) ?? 0),
+      ));
+      const quantity = Math.min(
+        currentSelection.get(productId) ?? 0,
+        Math.floor(stock),
+        remainingEntitlement,
+      );
+      remainingEntitlement -= quantity;
+      return { productId, name: product?.name || productId, stock, quantity };
+    });
+  }, [cart, freePickerEntitlement, freePickerOffer, freePickerStock, originalEditStock]);
 
   const skipFreeOffer = useCallback((offerId: string) => {
     setSkippedFreeOfferIds((prev) => {
@@ -804,6 +1127,18 @@ const QuickPOSPage: React.FC = () => {
   const [step, setStep] = useState<CheckoutStep>("cart");
   const [posLayout, setPosLayout] = useState<QuickPosLayout>(readQuickPosLayout);
   const isCheckoutLayout = posLayout === "checkout";
+  const cartFreeOffers = activeFreeOffers.flatMap((offer) => {
+    const paid = cart
+      .filter((line) => !line.isFreeItem && line.productId === offer.triggerProductId)
+      .reduce((sum, line) => sum + Number(line.quantity), 0);
+    const ent = computeFreeEntitlement(paid, Number(offer.buyQuantity), Number(offer.freeQuantity));
+    if (ent <= 0) return [];
+
+    const freeSel = cart
+      .filter((line) => line.isFreeItem && line.freeOfferId === offer.id)
+      .reduce((sum, line) => sum + Number(line.quantity), 0);
+    return [{ offer, ent, freeSel }];
+  });
 
   const changePosLayout = useCallback((next: QuickPosLayout) => {
     setPosLayout(next);
@@ -824,6 +1159,7 @@ const QuickPOSPage: React.FC = () => {
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
   const customerSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -845,6 +1181,10 @@ const QuickPOSPage: React.FC = () => {
 
   // ── Payment step
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const [saleDate, setSaleDate] = useState('');
+  const [accountingMethod, setAccountingMethod] = useState("");
+  const configuredMethods = useAccountingMethods();
+  const customBankMethods = configuredMethods.filter((method) => !method.builtin && method.settlementMode === 'DIRECT');
   const paymentMethodRef = useRef<PaymentMethod>("CASH");
   paymentMethodRef.current = paymentMethod;
   const [splitRows, setSplitRows] = useState<SplitTenderRow[]>([]);
@@ -857,6 +1197,8 @@ const QuickPOSPage: React.FC = () => {
   const [discountType, setDiscountType] = useState<"FIXED" | "PERCENTAGE">(
     "FIXED",
   );
+  /** Second sequential % when org multiple-discounts is enabled. */
+  const [discountPercent2, setDiscountPercent2] = useState("");
   const [notes, setNotes] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   // Optional Sale Job (POS work order). Auto-created after the sale regardless of
@@ -877,10 +1219,16 @@ const QuickPOSPage: React.FC = () => {
   const [showCloseRegister, setShowCloseRegister] = useState(false);
   const [closingCash, setClosingCash] = useState("");
   const [closingNotes, setClosingNotes] = useState("");
+  const [useClosingDenominations, setUseClosingDenominations] = useState(false);
+  const [closingDenominations, setClosingDenominations] = useState<Record<string, number>>({});
   const [registerBusy, setRegisterBusy] = useState(false);
   const [recentSales, setRecentSales] = useState<RecentPosSale[]>([]);
+  const [hideRecentSales, setHideRecentSales] = useState(readHideRecentSales);
   const [showRecentSales, setShowRecentSales] = useState(false);
   const [reprintingSaleId, setReprintingSaleId] = useState<string | null>(null);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [saleToCancel, setSaleToCancel] = useState<RecentPosSale | null>(null);
+  const [cancellingSaleId, setCancellingSaleId] = useState<string | null>(null);
   const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
   const [editingSaleNumber, setEditingSaleNumber] = useState<string | null>(
     null,
@@ -901,6 +1249,7 @@ const QuickPOSPage: React.FC = () => {
   const [pettyAmount, setPettyAmount] = useState("");
   const [pettyCategory, setPettyCategory] = useState("OTHER");
   const [pettyNote, setPettyNote] = useState("");
+  const [pettyMethod, setPettyMethod] = useState("CASH");
   const [savingPetty, setSavingPetty] = useState(false);
   const [useWholesalePrices, setUseWholesalePrices] = useState(false);
 
@@ -1026,6 +1375,7 @@ const QuickPOSPage: React.FC = () => {
     debouncedProductSearch,
     selectedCategory,
     selectedItemType,
+    variantFiltersParam,
     pageSize,
     user?.locationId,
     user?.branchId,
@@ -1041,6 +1391,13 @@ const QuickPOSPage: React.FC = () => {
   }, [productPage]);
 
   const staffDiscountHidden = businessData?.posStaffDiscountHidden ?? false;
+  const staffCanViewCost = canViewProductCost(
+    businessData?.posStaffCostHidden ?? false,
+  );
+  const multipleDiscountsEnabled =
+    businessData?.posEnableMultipleDiscounts ?? false;
+  const allowBackdatedSales =
+    businessData?.posAllowBackdatedSales ?? posSettings.allowBackdatedSales;
   const customerDisplayEnabled =
     businessData?.posCustomerDisplayEnabled ?? false;
   const poleDisplay = usePoleDisplay();
@@ -1053,10 +1410,18 @@ const QuickPOSPage: React.FC = () => {
     if (orgDefaultDiscountValue > 0) {
       setDiscountAmount(String(orgDefaultDiscountValue));
       setDiscountType(orgDefaultDiscountType);
+      setDiscountPercent2("");
     } else {
       setDiscountAmount("");
+      setDiscountPercent2("");
     }
   }, [staffDiscountHidden, orgDefaultDiscountType, orgDefaultDiscountValue]);
+
+  // When multiple discounts turn on, bill discounts are percentage-only.
+  useEffect(() => {
+    if (!multipleDiscountsEnabled) return;
+    setDiscountType("PERCENTAGE");
+  }, [multipleDiscountsEnabled]);
 
   const mapInventoryItemToProduct = useCallback((i: InventoryItem): Product => {
     const unitPrice = Number(i.product?.unitPrice) || 0;
@@ -1090,6 +1455,8 @@ const QuickPOSPage: React.FC = () => {
       warrantyMonths: i.product?.warrantyMonths || 0,
       productCode: i.product?.productCode,
       isService: i.product?.isService ?? false,
+      requiresUsedProducts: i.product?.requiresUsedProducts ?? false,
+      isMadeToOrder: i.product?.isMadeToOrder ?? false,
       isReload: i.product?.isReload ?? false,
       trackSerials: i.product?.trackSerials ?? false,
       sellBy: (uom?.sellBy ?? "UNIT") as SellBy,
@@ -1106,19 +1473,25 @@ const QuickPOSPage: React.FC = () => {
     // the inventory hook auto-scopes by businessId
     try {
       setLoadingProducts(true);
+      const itemType = preOrderMode ? "products" : selectedItemType;
       const filters: Record<string, unknown> = {
         sortBy: "name",
         sortOrder: "asc",
         includeDiscount: true,
-        availableOnly: true,
-        includeServices: selectedItemType !== "products" && selectedItemType !== "reload",
-        itemType: selectedItemType,
+        // Pre-order till needs zero-qty rows; normal Quick POS stays in-stock only.
+        availableOnly: !preOrderMode,
+        includeServices:
+          !preOrderMode &&
+          selectedItemType !== "reload",
+        itemType,
         page: productPage,
         limit: pageSize,
       };
       if (locationId) filters.locationId = locationId;
       if (debouncedProductSearch) filters.search = debouncedProductSearch;
       if (selectedCategory !== "all") filters.category = selectedCategory;
+      if (variantFiltersParam) filters.variantFilters = variantFiltersParam;
+      if (preOrderMode) filters.status = "out_of_stock";
       const response = await getAllInventory(filters as any);
       if (response?.data) {
         const payload = response.data as any;
@@ -1141,10 +1514,17 @@ const QuickPOSPage: React.FC = () => {
 
         setProducts(
           items
-            .filter(
-              (i) =>
-                (i.quantity > 0 || i.product?.isService) && i.product?.isActive,
-            )
+            .filter((i) => {
+              if (!i.product?.isActive) return false;
+              if (preOrderMode) {
+                return (
+                  !i.product?.isService &&
+                  !i.product?.isReload &&
+                  Number(i.quantity) <= 0
+                );
+              }
+              return i.quantity > 0 || i.product?.isService || i.product?.isMadeToOrder;
+            })
             .map((i) => mapInventoryItemToProduct(i)),
         );
       }
@@ -1165,12 +1545,37 @@ const QuickPOSPage: React.FC = () => {
     debouncedProductSearch,
     selectedCategory,
     selectedItemType,
+    variantFiltersParam,
     mapInventoryItemToProduct,
+    preOrderMode,
   ]);
 
   useEffect(() => {
     loadProducts();
   }, [loadProducts]);
+
+  // The org's variant options decide whether the Variants button is shown at all.
+  useEffect(() => {
+    if (!user?.businessId) return;
+    let cancelled = false;
+    setLoadingVariantGroups(true);
+    getVariantFilterOptions()
+      .then((res) => {
+        if (cancelled) return;
+        const data = (res as any)?.data;
+        setVariantGroups(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setVariantGroups([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVariantGroups(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.businessId]);
 
   // ─── Derived values ─────────────────────────────────────────────────────────
 
@@ -1180,33 +1585,52 @@ const QuickPOSPage: React.FC = () => {
     if (selectedItemType === "reload") return !!p.isReload;
     return true;
   });
+  // Pre-order till: only physical products that are out of stock (services/reload stay hidden).
+  const stockFilteredProducts = preOrderMode
+    ? typeFilteredProducts.filter(
+        (p) => !p.isService && !p.isMadeToOrder && !p.isReload && Number(p.stock) <= 0,
+      )
+    : typeFilteredProducts;
   const categories = [
     "all",
-    ...Array.from(new Set(typeFilteredProducts.map((p) => p.category))).sort(),
+    ...Array.from(new Set(stockFilteredProducts.map((p) => p.category))).sort(),
   ];
   const displayedProducts =
     selectedCategory === "all"
-      ? typeFilteredProducts
-      : typeFilteredProducts.filter((p) => p.category === selectedCategory);
+      ? stockFilteredProducts
+      : stockFilteredProducts.filter((p) => p.category === selectedCategory);
   const totalPages = Math.max(1, Math.ceil((totalProducts || 0) / pageSize));
 
   const grossSubtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const lineDiscountTotal = cart.reduce((s, i) => s + lineDiscountLkr(i), 0);
   const subtotal = Math.max(0, grossSubtotal - lineDiscountTotal);
+  const multiDiscountMath =
+    multipleDiscountsEnabled && !staffDiscountHidden
+      ? computeSequentialPercentDiscount(
+          subtotal,
+          discountAmount,
+          discountPercent2,
+        )
+      : null;
   const billDiscount = (() => {
+    if (multiDiscountMath) {
+      return Math.min(multiDiscountMath.discountLkr, subtotal);
+    }
     const d = parseFloat(discountAmount) || 0;
     if (d <= 0) return 0;
     if (discountType === "PERCENTAGE")
       return Math.min((subtotal * d) / 100, subtotal);
     return Math.min(d, subtotal);
   })();
+  const displayDiscountPercentSum = multiDiscountMath?.displayPercentSum ?? 0;
   const loyaltyAvailable = Number(selectedCustomer?.loyaltyPoints) || 0;
   const loyaltyRedeem = Math.min(
     loyaltyAvailable,
     Math.max(0, Math.floor(parseFloat(loyaltyRedeemInput) || 0)),
   );
   const discountVal = Math.min(subtotal, billDiscount + loyaltyRedeem);
-  const productTotal = subtotal - discountVal;
+  const taxQuote = posTax.mode ? calculateDocumentTax(subtotal, discountVal, posTax.mode, posTax.rate) : null;
+  const productTotal = taxQuote?.total ?? subtotal - discountVal;
   const courierPieces = cart.reduce((sum, item) => sum + item.quantity, 0);
   const courierChargesTotal =
     (Number(shippingCharge) || 0) +
@@ -1215,8 +1639,25 @@ const QuickPOSPage: React.FC = () => {
   const total = courierEnabled
     ? productTotal + courierChargesTotal
     : productTotal;
-  const posLocationId =
-    user?.locationId || user?.branchId || selectedLocationId;
+  // Staff list for the "Sale by" picker (this branch + org-level users).
+  useEffect(() => {
+    let cancelled = false;
+    getPosStaffOptions(posLocationId || undefined)
+      .then((res: any) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setSaleStaffOptions(list);
+        setSaleAssigneeId((cur) =>
+          cur && !list.some((u: { id: string }) => u.id === cur) ? "" : cur,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setSaleStaffOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [posLocationId, getPosStaffOptions]);
   const change =
     paymentMethod === "CASH" && !isAdvancePayment
       ? Math.max(0, (parseFloat(cashReceived) || 0) - total)
@@ -1355,7 +1796,7 @@ const QuickPOSPage: React.FC = () => {
   const paidAmount =
     isCourierCOD
       ? 0
-      : 
+      :
     paymentMethod === "CASH" && isAdvancePayment
       ? parsedPartialAmount
       : paymentMethod !== "CASH"
@@ -1400,7 +1841,7 @@ const QuickPOSPage: React.FC = () => {
         locationId: posLocationId,
         status: "COMPLETED",
         page: 1,
-        limit: 20,
+        limit: 10,
       });
       const payload = (response as any)?.data;
       const rows = Array.isArray(payload?.data)
@@ -1468,6 +1909,7 @@ const QuickPOSPage: React.FC = () => {
         locationId: posLocationId,
         amount,
         category: pettyCategory,
+        accountingMethod: pettyMethod,
         note: pettyNote.trim() || undefined,
       });
       if (!res?.success && !res?.data) {
@@ -1500,12 +1942,19 @@ const QuickPOSPage: React.FC = () => {
         activeDrawerRecord.id,
         counted,
         closingNotes.trim() || undefined,
+        {
+          closingDenominations: useClosingDenominations
+            ? closingDenominations
+            : undefined,
+        },
       );
       toast.success("Register closed");
       setShowCloseRegister(false);
       setShowRegister(false);
       setClosingCash("");
       setClosingNotes("");
+      setUseClosingDenominations(false);
+      setClosingDenominations({});
       setActiveDrawerRecord(null);
       if (!isOrgAdmin) setDrawerIsOpen(false);
     } catch (err: unknown) {
@@ -1515,7 +1964,15 @@ const QuickPOSPage: React.FC = () => {
     } finally {
       setRegisterBusy(false);
     }
-  }, [activeDrawerRecord, closeDrawer, closingCash, closingNotes, isOrgAdmin]);
+  }, [
+    activeDrawerRecord,
+    closeDrawer,
+    closingCash,
+    closingNotes,
+    isOrgAdmin,
+    useClosingDenominations,
+    closingDenominations,
+  ]);
 
   const reprintRecentSale = useCallback(
     async (sale: RecentPosSale) => {
@@ -1535,6 +1992,11 @@ const QuickPOSPage: React.FC = () => {
     [resolvePrinterConf, resolveThermalFormat, silentPrintInvoice],
   );
 
+  const openCancelRecentSale = useCallback((sale: RecentPosSale) => {
+    setSaleToCancel(sale);
+    setCancelModalOpen(true);
+  }, []);
+
   const startEditRecentSale = useCallback(
     async (sale: RecentPosSale) => {
       if (cart.length > 0 && !editingSaleId) {
@@ -1548,6 +2010,7 @@ const QuickPOSPage: React.FC = () => {
         const res = await getPosSaleById(sale.id);
         const data = (res as any)?.data?.data ?? (res as any)?.data ?? res;
         if (!data?.id) throw new Error("Sale not found");
+        if (data.importReference) throw new Error("Imported historical sales are read-only");
 
         if (data.shipment?.id || data.courierShipmentId) {
           throw new Error(
@@ -1594,10 +2057,13 @@ const QuickPOSPage: React.FC = () => {
             !isService &&
             !isReload;
           return {
-            id: serialized
+            id: serialized || item.usedProducts?.length || product.requiresUsedProducts
               ? `edit-${item.id || idx}-${Date.now()}`
               : catalog?.id || productId,
             productId,
+            usedProducts: item.usedProducts || [],
+            requiresUsedProducts: product.requiresUsedProducts ?? catalog?.requiresUsedProducts ?? false,
+            isMadeToOrder: item.deductOwnStock === false && !isService || product.isMadeToOrder || catalog?.isMadeToOrder || false,
             name: item.productName || product.name || catalog?.name || "Item",
             price: unitPrice,
             costPrice: Number(
@@ -1628,6 +2094,13 @@ const QuickPOSPage: React.FC = () => {
         }
 
         clearCart();
+        const previouslySold = new Map<string, number>();
+        for (const line of lines) {
+          if (line.isService || line.isReload) continue;
+          const previous = previouslySold.get(line.productId) ?? 0;
+          previouslySold.set(line.productId, previous + line.quantity);
+        }
+        setOriginalEditStock(previouslySold);
         setCart(lines);
         lastDisplayItemIdRef.current = lines[lines.length - 1]?.id ?? null;
 
@@ -1648,12 +2121,25 @@ const QuickPOSPage: React.FC = () => {
         setCustomerPhone(data.customerPhone || cust?.phone || "");
         setCustomerEmail(data.customerEmail || cust?.email || "");
 
-        const headerDiscount = Number(
-          data.discountAmount ?? data.discount ?? 0,
-        );
-        if (headerDiscount > 0) {
-          setDiscountAmount(String(headerDiscount));
-          setDiscountType("FIXED");
+        const p1 = data.discountPercent1 ?? data.discount_percent_1;
+        const p2 = data.discountPercent2 ?? data.discount_percent_2;
+        if (
+          multipleDiscountsEnabled &&
+          (p1 != null || p2 != null) &&
+          (Number(p1) > 0 || Number(p2) > 0)
+        ) {
+          setDiscountAmount(String(Number(p1) || 0));
+          setDiscountPercent2(String(Number(p2) || 0));
+          setDiscountType("PERCENTAGE");
+        } else {
+          const headerDiscount = Number(
+            data.discountAmount ?? data.discount ?? 0,
+          );
+          if (headerDiscount > 0) {
+            setDiscountAmount(String(headerDiscount));
+            setDiscountType("FIXED");
+          }
+          setDiscountPercent2("");
         }
 
         const payments = data.salePayments || data.payments || [];
@@ -1700,6 +2186,7 @@ const QuickPOSPage: React.FC = () => {
           paymentMethodRef.current = method;
         }
 
+        setEditingTax({ mode: data.taxMode || undefined, rate: Number(data.taxRate) || 0 });
         setEditingSaleId(data.id);
         setEditingSaleNumber(
           data.saleNumber || data.sale_number || sale.saleNumber,
@@ -1739,7 +2226,7 @@ const QuickPOSPage: React.FC = () => {
 
   const updateSplitRow = (
     id: string,
-    patch: Partial<Pick<SplitTenderRow, "method" | "amount">>,
+    patch: Partial<Pick<SplitTenderRow, "method" | "amount" | "accountingMethod">>,
   ) => {
     setSplitRows((prev) =>
       prev.map((row) => (row.id === id ? { ...row, ...patch } : row)),
@@ -1779,6 +2266,7 @@ const QuickPOSPage: React.FC = () => {
     const product = resolveProductFromScan(scanned);
     const inCart = cart.find((i) => i.id === product.id);
     const canAdd =
+      preOrderMode ||
       product.isService ||
       (product.stock > 0 &&
         (inCart ? inCart.quantity < product.stock : true));
@@ -1792,16 +2280,31 @@ const QuickPOSPage: React.FC = () => {
     setShowScanner(false);
   };
 
-  const handleBarcodeScan = async (value: string) => {
-    const matches = await scanProduct(value, true);
+  const handleBarcodeScan = async (
+    value: string,
+    opts?: { fromSearchInput?: boolean },
+  ) => {
+    // The first scanned character is not swallowed (it cannot be told apart
+    // from normal typing yet), so it lands in the search box   clear it.
+    if (opts?.fromSearchInput) setProductSearch("");
+    // Admins on a chosen branch look up that branch's stock.
+    const matches = await scanProduct(value, true, posLocationId || undefined);
     if (!matches || matches.length === 0) {
+      // Leave the text in the search box so a typed code/name still searches.
+      if (opts?.fromSearchInput) setProductSearch(value);
       toast.error(`No product found for: ${value}`);
       return;
     }
 
-    const availableMatches = matches.filter((m) => m.isService || m.stock > 0);
+    const availableMatches = preOrderMode
+      ? matches.filter((m) => !m.isService && !m.isMadeToOrder && Number(m.stock) <= 0)
+      : matches.filter((m) => m.isService || m.stock > 0);
     if (availableMatches.length === 0) {
-      toast.error(`Products are out of stock for: ${value}`);
+      toast.error(
+        preOrderMode
+          ? `No out-of-stock product found for: ${value}`
+          : `Products are out of stock for: ${value}`,
+      );
       return;
     }
 
@@ -1878,70 +2381,189 @@ const QuickPOSPage: React.FC = () => {
     (stepRef.current === "customer" || stepRef.current === "payment");
 
   useEffect(() => {
+    const clearIdleTimer = () => {
+      if (scannerIdleTimerRef.current !== null) {
+        window.clearTimeout(scannerIdleTimerRef.current);
+        scannerIdleTimerRef.current = null;
+      }
+    };
+    const resetBuffer = () => {
+      scannerBufferRef.current = "";
+      scannerLastTimeRef.current = 0;
+      scannerMaxGapRef.current = 0;
+    };
+    const commitScan = (value: string) => {
+      const target = scannerTargetRef.current;
+      scannerTargetRef.current = null;
+      if (shouldCaptureCourierTrackingScan()) {
+        applyCourierTrackingScanRef.current(value);
+      } else {
+        handleBarcodeScanRef.current(value, {
+          fromSearchInput:
+            !!target && target === productSearchInputRef.current,
+        });
+      }
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (showScanner || showBarcodeSelect || showCourierTrackingScanner || showPosReturn)
         return;
+      if (isComposingOrUnicodeKey(e)) {
+        scannerBufferRef.current = "";
+        scannerLastTimeRef.current = 0;
+        clearIdleTimer();
+        scannerMaxGapRef.current = 0;
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const now = Date.now();
 
       if (e.key === "Enter") {
+        clearIdleTimer();
         const value = scannerBufferRef.current;
-        scannerBufferRef.current = "";
-        scannerLastTimeRef.current = 0;
+        resetBuffer();
         if (value.length >= SCANNER_MIN_LENGTH) {
           e.preventDefault();
-          if (shouldCaptureCourierTrackingScan()) {
-            applyCourierTrackingScanRef.current(value);
-          } else {
-            handleBarcodeScanRef.current(value);
-          }
+          commitScan(value);
+        } else if (now - scannerAutoCommitAtRef.current < 400) {
+          // Late Enter suffix after an idle auto-commit   swallow it so it
+          // cannot click a focused button.
+          e.preventDefault();
         }
       } else if (e.key === "Escape") {
-        scannerBufferRef.current = "";
-        scannerLastTimeRef.current = 0;
+        clearIdleTimer();
+        resetBuffer();
       } else if (e.key.length === 1) {
+        clearIdleTimer();
         if (
           scannerLastTimeRef.current &&
           now - scannerLastTimeRef.current > SCANNER_RESET_AFTER_MS
         ) {
-          scannerBufferRef.current = "";
+          resetBuffer();
         }
+        if (!scannerBufferRef.current) scannerTargetRef.current = e.target;
 
         const interKeyDelay = scannerLastTimeRef.current
           ? now - scannerLastTimeRef.current
           : 0;
         scannerBufferRef.current += e.key;
         scannerLastTimeRef.current = now;
+        if (interKeyDelay > scannerMaxGapRef.current) {
+          scannerMaxGapRef.current = interKeyDelay;
+        }
 
         if (interKeyDelay > 0 && interKeyDelay <= SCANNER_HID_THRESHOLD_MS) {
           // Scanner input should not leak into active text fields.
           e.preventDefault();
         }
+
+        // Scanner with no Enter suffix: auto-add once the burst stops.
+        // Only when the burst was scanner-fast, and only from the product
+        // search box or a non-text element, so typing elsewhere is untouched.
+        const target = scannerTargetRef.current;
+        const autoTargetOk =
+          target === productSearchInputRef.current ||
+          !isEditableKeyboardTarget(target);
+        if (
+          autoTargetOk &&
+          scannerBufferRef.current.length >= SCANNER_MIN_LENGTH &&
+          scannerMaxGapRef.current <= SCANNER_AUTO_MAX_GAP_MS
+        ) {
+          scannerIdleTimerRef.current = window.setTimeout(() => {
+            scannerIdleTimerRef.current = null;
+            const value = scannerBufferRef.current;
+            resetBuffer();
+            if (value.length < SCANNER_MIN_LENGTH) return;
+            scannerAutoCommitAtRef.current = Date.now();
+            commitScan(value);
+          }, SCANNER_IDLE_COMMIT_MS);
+        }
       }
     };
 
     document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      clearIdleTimer();
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
   }, [showScanner, showBarcodeSelect, showCourierTrackingScanner, showPosReturn]);
 
   // ─── Cart actions ───────────────────────────────────────────────────────────
 
-  const wholesaleUnitPrice = (product: Product, wholesale: boolean) =>
-    wholesale && Number(product.wholesalePrice) > 0
+  const hasWholesalePrice = (p: { wholesalePrice?: number }) =>
+    Number(p.wholesalePrice) > 0;
+
+  const wholesaleUnitPrice = (
+    product: { price: number; wholesalePrice?: number },
+    wholesale: boolean,
+  ) =>
+    wholesale && hasWholesalePrice(product)
       ? Number(product.wholesalePrice)
       : product.price;
 
   const applyWholesaleMode = (next: boolean) => {
     setUseWholesalePrices(next);
+    const catalogPrices = (item: CartItem) => {
+      const product = products.find((p) => p.productId === item.productId);
+      return {
+        retailPrice: item.retailPrice ?? product?.price,
+        wholesalePrice: item.wholesalePrice ?? product?.wholesalePrice,
+      };
+    };
+    const missing = next
+      ? cart.filter(
+          (item) =>
+            !item.isReload &&
+            !item.isFreeItem &&
+            !(Number(catalogPrices(item).wholesalePrice) > 0),
+        ).length
+      : 0;
     setCart((prev) =>
       prev.map((item) => {
-        const product = products.find((p) => p.productId === item.productId);
-        if (!product) return item;
-        return { ...item, price: wholesaleUnitPrice(product, next) };
+        if (item.isReload || item.isFreeItem) return item;
+        const { retailPrice, wholesalePrice } = catalogPrices(item);
+        if (retailPrice == null) return item;
+        return {
+          ...item,
+          retailPrice,
+          wholesalePrice,
+          price: wholesaleUnitPrice({ price: retailPrice, wholesalePrice }, next),
+        };
       }),
     );
     toast.success(next ? "Wholesale prices on" : "Retail prices on");
+    if (missing > 0) {
+      toast(
+        `${missing} item${missing === 1 ? "" : "s"} ha${missing === 1 ? "s" : "ve"} no wholesale price   kept at retail`,
+        { icon: "ℹ️" },
+      );
+    }
+  };
+
+  const updateLinePrice = (id: string, value: number) => {
+    if (!Number.isFinite(value) || value < 0) return;
+    const line = cart.find((i) => i.id === id);
+    if (!line || line.isReload || line.isFreeItem) return;
+    if (
+      staffCanViewCost &&
+      Number(line.costPrice) > 0 &&
+      value < Number(line.costPrice)
+    ) {
+      toast(`Below cost price (${formatCurrency(Number(line.costPrice))})`, {
+        icon: "⚠️",
+      });
+    }
+    lastDisplayItemIdRef.current = id;
+    setCart((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, price: value } : i)),
+    );
+  };
+
+  const scrollCartToTop = () => {
+    window.requestAnimationFrame(() => {
+      cartListRef.current?.scrollTo({ top: 0 });
+    });
   };
 
   const addToCart = (product: Product) => {
@@ -1950,7 +2572,7 @@ const QuickPOSPage: React.FC = () => {
       setReloadProviderId(product.id);
       return;
     }
-    if (!product.isService && product.stock <= 0) {
+    if (!preOrderMode && !product.isService && !product.isMadeToOrder && product.stock <= 0) {
       toast.error(`${product.name} is out of stock`);
       return;
     }
@@ -1958,33 +2580,39 @@ const QuickPOSPage: React.FC = () => {
       setKeypadProduct(product);
       return;
     }
-    lastDisplayItemIdRef.current = product.id;
+    const preparedLineId = product.requiresUsedProducts ? `${product.id}:used:${Date.now()}-${Math.random().toString(36).slice(2)}` : product.id;
+    if (product.requiresUsedProducts) setUsedProductsLineId(preparedLineId);
+    lastDisplayItemIdRef.current = preparedLineId;
     const sellPrice = wholesaleUnitPrice(product, useWholesalePrices);
+    scrollCartToTop();
     setCart((prev) => {
       const serialized = isWarrantyCartLine(product);
       if (serialized) {
         const sameQty = prev
           .filter((i) => i.productId === product.productId)
           .reduce((sum, i) => sum + i.quantity, 0);
-        if (!product.isService && sameQty >= product.stock) {
+        if (!preOrderMode && !product.isService && !product.isMadeToOrder && sameQty >= product.stock) {
           toast.error(`Only ${product.stock} units available`);
           return prev;
         }
       }
-      const existing = serialized
+      const existing = serialized || product.requiresUsedProducts
         ? undefined
         : prev.find((i) => i.id === product.id);
       if (existing) {
-        if (!product.isService && existing.quantity >= product.stock) {
+        if (!product.isService && !product.isMadeToOrder && existing.quantity >= product.stock) {
           toast.error(`Only ${product.stock} units available`);
           return prev;
         }
-        return prev.map((i) =>
-          i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i,
-        );
+        // Move the re-added line to the end   the cart list shows the
+        // newest line at the top.
+        return [
+          ...prev.filter((i) => i.id !== product.id),
+          { ...existing, quantity: existing.quantity + 1 },
+        ];
       }
       toast.success(`${product.name} added`, { duration: 1500 });
-      const lineId = serialized ? `${product.id}:${Date.now()}` : product.id;
+      const lineId = serialized && !product.requiresUsedProducts ? `${product.id}:${Date.now()}` : preparedLineId;
       return [
         ...prev,
         {
@@ -1992,6 +2620,8 @@ const QuickPOSPage: React.FC = () => {
           productId: product.productId,
           name: product.name,
           price: sellPrice,
+          retailPrice: product.price,
+          wholesalePrice: product.wholesalePrice,
           costPrice: product.costPrice || 0,
           quantity: 1,
           stock: product.stock,
@@ -1999,6 +2629,8 @@ const QuickPOSPage: React.FC = () => {
           image: product.image,
           warrantyMonths: product.warrantyMonths || 0,
           isService: product.isService ?? false,
+          requiresUsedProducts: product.requiresUsedProducts ?? false,
+          isMadeToOrder: product.isMadeToOrder ?? false,
           isReload: false,
           trackSerials: product.trackSerials ?? false,
           sellBy: product.sellBy,
@@ -2018,15 +2650,22 @@ const QuickPOSPage: React.FC = () => {
     const qty = snapQty(quantity, product);
     if (qty <= 0) return;
 
-    lastDisplayItemIdRef.current = product.id;
+    const preparedLineId = product.requiresUsedProducts ? `${product.id}:used:${Date.now()}-${Math.random().toString(36).slice(2)}` : product.id;
+    if (product.requiresUsedProducts) setUsedProductsLineId(preparedLineId);
+    lastDisplayItemIdRef.current = preparedLineId;
     const sellPrice = wholesaleUnitPrice(product, useWholesalePrices);
+    scrollCartToTop();
 
     setCart((prev) => {
-      const existing = prev.find((i) => i.id === product.id);
+      const existing = product.requiresUsedProducts ? undefined : prev.find((i) => i.id === product.id);
       const alreadyInCart = existing ? Number(existing.quantity) : 0;
       const total = roundQty(alreadyInCart + qty);
 
-      if (!product.isService && total > Number(product.stock || 0)) {
+      if (
+        !preOrderMode &&
+        !product.isService && !product.isMadeToOrder &&
+        total > Number(product.stock || 0)
+      ) {
         toast.error(
           `Only ${formatQty(Number(product.stock || 0), product)} available`,
         );
@@ -2034,7 +2673,10 @@ const QuickPOSPage: React.FC = () => {
       }
 
       if (existing) {
-        return prev.map((i) => (i.id === product.id ? { ...i, quantity: total } : i));
+        return [
+          ...prev.filter((i) => i.id !== product.id),
+          { ...existing, quantity: total },
+        ];
       }
 
       toast.success(`${formatQty(qty, product)} ${product.name} added`, {
@@ -2043,10 +2685,12 @@ const QuickPOSPage: React.FC = () => {
       return [
         ...prev,
         {
-          id: product.id,
+          id: preparedLineId,
           productId: product.productId,
           name: product.name,
           price: sellPrice,
+          retailPrice: product.price,
+          wholesalePrice: product.wholesalePrice,
           costPrice: product.costPrice || 0,
           quantity: qty,
           stock: product.stock,
@@ -2054,6 +2698,8 @@ const QuickPOSPage: React.FC = () => {
           image: product.image,
           warrantyMonths: product.warrantyMonths || 0,
           isService: product.isService ?? false,
+          requiresUsedProducts: product.requiresUsedProducts ?? false,
+          isMadeToOrder: product.isMadeToOrder ?? false,
           isReload: false,
           trackSerials: product.trackSerials ?? false,
           sellBy: product.sellBy,
@@ -2079,7 +2725,7 @@ const QuickPOSPage: React.FC = () => {
     const phone = reloadPhone.trim();
     const amount = Math.floor(Number(reloadAmount));
     if (!Number.isFinite(amount) || amount < 1) {
-      toast.error("Enter a valid reload amount (whole LKR)");
+      toast.error(`Enter a valid reload amount (whole ${getCurrencyCode()})`);
       return;
     }
     const cartId = `${product.id}:${phone || "_"}`;
@@ -2093,7 +2739,7 @@ const QuickPOSPage: React.FC = () => {
       .reduce((sum, i) => sum + i.quantity, 0);
     if (otherAmt + amount > product.stock) {
       toast.error(
-        `Insufficient balance for ${product.name}. Available: Rs.${Math.max(0, product.stock - otherAmt).toLocaleString()}`,
+        `Insufficient balance for ${product.name}. Available: ${getCurrencyCode()} ${formatMoneyAmount(Math.max(0, product.stock - otherAmt))}`,
       );
       return;
     }
@@ -2137,8 +2783,8 @@ const QuickPOSPage: React.FC = () => {
     });
     toast.success(
       phone
-        ? `${product.name} · ${phone} · Rs.${amount.toLocaleString()} added`
-        : `${product.name} · Rs.${amount.toLocaleString()} added`,
+        ? `${product.name} · ${phone} · ${getCurrencyCode()} ${formatMoneyAmount(amount)} added`
+        : `${product.name} · ${getCurrencyCode()} ${formatMoneyAmount(amount)} added`,
       { duration: 1500 },
     );
     setReloadAmount("");
@@ -2206,7 +2852,7 @@ const QuickPOSPage: React.FC = () => {
       const maxStock = editingSaleId
         ? Number(line.stock ?? product?.stock ?? 0)
         : Number(product?.stock ?? line.stock ?? 0);
-      if (!line.isService && maxStock > 0 && snapped > maxStock) {
+      if (!line.isService && !line.isMadeToOrder && maxStock > 0 && snapped > maxStock) {
         toast.error(`Only ${formatQty(maxStock, line)} available`);
         return;
       }
@@ -2238,7 +2884,7 @@ const QuickPOSPage: React.FC = () => {
         .reduce((sum, i) => sum + i.quantity, 0);
       if (otherAmt + qty > balance) {
         toast.error(
-          `Insufficient balance. Available: Rs.${Math.max(0, balance - otherAmt).toLocaleString()}`,
+          `Insufficient balance. Available: ${getCurrencyCode()} ${formatMoneyAmount(Math.max(0, balance - otherAmt))}`,
         );
         return;
       }
@@ -2250,10 +2896,10 @@ const QuickPOSPage: React.FC = () => {
     const product = products.find((p) => p.id === id);
     const maxStock = editingSaleId
       ? Number(cartItem?.stock ?? product?.stock ?? 0)
-      : Number(product?.stock ?? 0);
+      : Number(product?.stock ?? cartItem?.stock ?? 0);
     if (
-      (product || editingSaleId) &&
-      !cartItem?.isService &&
+      (product || cartItem || editingSaleId) &&
+      !cartItem?.isService && !cartItem?.isMadeToOrder &&
       maxStock > 0 &&
       qty > maxStock
     ) {
@@ -2324,7 +2970,10 @@ const QuickPOSPage: React.FC = () => {
 
   const clearCart = () => {
     lastDisplayItemIdRef.current = null;
+    setOriginalEditStock(new Map());
     setCart([]);
+    setSaleDate('');
+    setSaleAssigneeId("");
     setSkippedFreeOfferIds(new Set());
     setFreePickerOffer(null);
     setStep("cart");
@@ -2344,6 +2993,10 @@ const QuickPOSPage: React.FC = () => {
     setInsuranceCharge(0);
     setAdditionalCharges(0);
     setDiscountAmount("");
+    setDiscountPercent2("");
+    setPaymentMethod("CASH");
+    setAccountingMethod("");
+    paymentMethodRef.current = "CASH";
     setCashReceived("");
     setPartialAmountInput("");
     setIsAdvancePayment(false);
@@ -2355,8 +3008,46 @@ const QuickPOSPage: React.FC = () => {
     setLoyaltyRedeemInput("");
     setOpenQuoteId(null);
     setEditingSaleId(null);
+    setEditingTax(null);
     setEditingSaleNumber(null);
   };
+
+  const handleCancelSaleConfirm = useCallback(
+    async (saleId: string, reason: string) => {
+      setCancellingSaleId(saleId);
+      try {
+        const response = await cancelSale(saleId, reason);
+        if (response?.success) {
+          const pendingApproval = Boolean(
+            (response as any)?.data?.pendingApproval,
+          );
+          if (pendingApproval) {
+            toast.success("Cancel request submitted — awaiting admin approval");
+          } else {
+            const refunded = Number(
+              (response as any)?.data?.refundedAmount || 0,
+            );
+            toast.success(
+              refunded > 0
+                ? `Sale cancelled  stock returned, ${formatCurrency(refunded)} refunded`
+                : "Sale cancelled  stock returned",
+            );
+            if (editingSaleId === saleId || saleResult?.saleId === saleId) {
+              clearCart();
+            }
+          }
+          setCancelModalOpen(false);
+          setSaleToCancel(null);
+          await loadRecentSales();
+        }
+      } finally {
+        setCancellingSaleId(null);
+      }
+    },
+    // clearCart is stable enough for this page; include values that gate the reset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cancelSale, editingSaleId, loadRecentSales, saleResult?.saleId],
+  );
 
   // ─── Customer search ────────────────────────────────────────────────────────
 
@@ -2390,6 +3081,35 @@ const QuickPOSPage: React.FC = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerSearch]);
+
+  const selectCustomer = useCallback((c: CustomerResult) => {
+    setSelectedCustomer(c);
+    setCustomerSearch(c.phone || c.contactNumber || "");
+    setCustomerName(c.name || "");
+    setCustomerPhone(c.phone || c.contactNumber || "");
+    setCustomerEmail(c.email || "");
+    setRecipientAddress(c.address || "");
+    setRecipientCity(c.city || "");
+    setShowCustomerDropdown(false);
+  }, []);
+
+  const handleAddCustomerSubmit = useCallback(
+    async (data: Parameters<typeof createCustomer>[0]) => {
+      const locationId = data.branchId || posLocationId || null;
+      const response = await createCustomer({
+        ...data,
+        locationId,
+        branchId: locationId,
+      });
+      const created = (response?.data as any)?.customer ?? response?.data;
+      // Failed save: the hook already showed the error, so keep the form open.
+      if (response?.success === false || !created?.id) return;
+
+      setShowAddCustomerModal(false);
+      selectCustomer(normalizeCustomerResult(created as CustomerResult));
+    },
+    [createCustomer, posLocationId, selectCustomer],
+  );
 
   useEffect(() => {
     if (!user?.businessId) return;
@@ -2580,6 +3300,10 @@ const QuickPOSPage: React.FC = () => {
   // ─── Process sale ───────────────────────────────────────────────────────────
 
   const handleProcessSale = async () => {
+    if (!editingSaleId && !courierEnabled && allowBackdatedSales && saleDate > todayColombo()) {
+      toast.error('Sale date cannot be in the future');
+      return;
+    }
     // Read from ref so express Cash/Card can set the method synchronously
     // before this runs, without waiting for a React state flush.
     const paymentMethod = paymentMethodRef.current;
@@ -2596,6 +3320,12 @@ const QuickPOSPage: React.FC = () => {
     }
     if (cart.length === 0) {
       toast.error("Cart is empty");
+      return;
+    }
+    const missingUsed = cart.find(item => item.requiresUsedProducts && !item.usedProducts?.length);
+    if (missingUsed) {
+      toast.error(`Select used products for ${missingUsed.name}`);
+      setUsedProductsLineId(missingUsed.id);
       return;
     }
     const missingImei = cart.find(
@@ -2681,6 +3411,22 @@ const QuickPOSPage: React.FC = () => {
       }
     }
 
+    // Client-side advance/credit limit guard (backend still enforces).
+    if (
+      remainingBalance > 0.009 &&
+      selectedCustomer?.id &&
+      selectedCustomer.remainingAdvance != null
+    ) {
+      if (remainingBalance > selectedCustomer.remainingAdvance + 0.009) {
+        toast.error(
+          `Customer advance limit exceeded. Remaining capacity ${getCurrencyCode()} ${formatMoneyAmount(Number(
+            selectedCustomer.remainingAdvance,
+          ))} (this sale due ${getCurrencyCode()} ${formatMoneyAmount(remainingBalance)}).`,
+        );
+        return;
+      }
+    }
+
     // Pre-compute before going async so these are available for print decisions.
     const isDeferredMethod =
       ["KOKO", "MINTPAY", "PAZY"].includes(paymentMethod) &&
@@ -2740,6 +3486,7 @@ const QuickPOSPage: React.FC = () => {
         quantity: item.quantity,
         unitPrice: item.isFreeItem ? 0 : Number(item.price),
         costPrice: item.costPrice || 0,
+        usedProducts: (item.usedProducts || []).map(({ productId, quantityPerUnit }) => ({ productId, quantityPerUnit })),
         discount: item.isFreeItem ? 0 : lineDiscountLkr(item),
         discountType: "FIXED" as const,
         tax: 0,
@@ -2759,11 +3506,13 @@ const QuickPOSPage: React.FC = () => {
           : {}),
       }));
 
-      // Paid + free of same SKU must fit available stock (no silent clamp).
-      {
+      // Paid + free of same SKU must fit available stock (no silent clamp),
+      // unless this is Pre-order POS or the cashier confirms a pending order.
+      let awaitingStock = preOrderMode;
+      if (!preOrderMode) {
         const neededByProduct = new Map<string, { name: string; qty: number; stock: number }>();
         for (const item of cart) {
-          if (item.isService || item.isReload) continue;
+          if (item.isService || item.isMadeToOrder || item.isReload) continue;
           const cur = neededByProduct.get(item.productId) || {
             name: item.name,
             qty: 0,
@@ -2773,21 +3522,43 @@ const QuickPOSPage: React.FC = () => {
           cur.stock = Math.max(cur.stock, Number(item.stock) || 0);
           neededByProduct.set(item.productId, cur);
         }
+        const shortages: string[] = [];
         for (const [, row] of neededByProduct) {
           if (row.qty > row.stock + 1e-9) {
-            throw new Error(
-              `Insufficient stock for ${row.name}. Need ${row.qty}, available ${row.stock}`,
+            shortages.push(
+              `${row.name} (need ${row.qty}, available ${row.stock})`,
             );
           }
         }
+        if (shortages.length > 0) {
+          if (editingSaleId) {
+            throw new Error(
+              `Insufficient stock: ${shortages.join("; ")}`,
+            );
+          }
+          const ok = window.confirm(
+            `Insufficient stock:\n${shortages.join("\n")}\n\nCreate as a pending order? Stock will be deducted when you fulfill it later (after inventory arrives).`,
+          );
+          if (!ok) {
+            throw new Error(
+              `Insufficient stock: ${shortages.join("; ")}`,
+            );
+          }
+          awaitingStock = true;
+        }
       }
 
+      if ((courierEnabled || awaitingStock) && cart.some(item => item.usedProducts?.length || item.requiresUsedProducts)) {
+        throw new Error("Products using ingredients require a direct POS sale with available stock. Disable courier/pre-order for this sale.");
+      }
       const shipmentSaleItems = saleItems.map((item) => ({
         productId: item.productId,
         name: item.name,
         quantity: item.quantity,
         unitPrice: item.unitPrice,
         costPrice: item.costPrice,
+        discount: item.discount,
+        discountType: item.discountType,
       }));
 
       if (courierEnabled) {
@@ -2800,7 +3571,7 @@ const QuickPOSPage: React.FC = () => {
         const itemDescription = cart
           .map((item) =>
             item.isReload
-              ? `${item.name}${item.reloadPhone ? ` · ${item.reloadPhone}` : ""} · Rs.${item.quantity}`
+              ? `${item.name}${item.reloadPhone ? ` · ${item.reloadPhone}` : ""} · ${getCurrencyCode()} ${formatMoneyAmount(item.quantity)}`
               : `${item.name} ${isWeighted(item) ? formatQty(item.quantity, item) : `x${item.quantity}`}`,
           )
           .join(", ");
@@ -2836,11 +3607,8 @@ const QuickPOSPage: React.FC = () => {
           paymentMethod: shipmentPm as any,
           paymentConfirmed: paymentFlags.paymentConfirmed,
           paymentConfirmedAmount: paymentFlags.paymentConfirmedAmount,
-          discountType,
-          discountValue:
-            discountType === "PERCENTAGE"
-              ? parseFloat(discountAmount) || 0
-              : discountVal,
+          discountType: "FIXED" as const,
+          discountValue: discountVal,
           description:
             itemDescription.length > 100
               ? itemDescription.slice(0, 97) + "..."
@@ -2861,6 +3629,9 @@ const QuickPOSPage: React.FC = () => {
               }
             : {}),
           saleItems: shipmentSaleItems,
+          ...(saleAssigneeId && saleAssigneeId !== user.id
+            ? { soldById: saleAssigneeId }
+            : {}),
         } as any);
 
         if (!shipmentResponse?.success || !shipmentResponse.data) {
@@ -2963,6 +3734,7 @@ const QuickPOSPage: React.FC = () => {
                 | "MINTPAY"
                 | "PAYZY",
               amount: parseFloat(row.amount) || 0,
+              accountingMethod: row.method === 'BANK_TRANSFER' ? row.accountingMethod : undefined,
               reference: `QPOS-SPLIT-${row.method}-${Date.now()}`,
               receivedById: user.id,
             }))
@@ -2985,6 +3757,7 @@ const QuickPOSPage: React.FC = () => {
                 | "MINTPAY"
                 | "PAYZY",
               amount: isDeferredMethod ? 0 : paidAmount,
+              accountingMethod: paymentMethod === 'BANK_TRANSFER' ? accountingMethod || undefined : undefined,
               reference: `QPOS-${paymentMethod}-${Date.now()}`,
               receivedById: user.id,
             },
@@ -2992,22 +3765,44 @@ const QuickPOSPage: React.FC = () => {
 
       const salePayload = {
         locationId,
-        soldById: user.id,
+        ...(!editingSaleId && allowBackdatedSales && saleDate && saleDate !== todayColombo()
+          ? { saleDate }
+          : {}),
+        // "Sale by" picker; an edit keeps sending the editor (backend treats
+        // it as the editor id, not a re-assignment).
+        soldById: editingSaleId ? user.id : saleAssigneeId || user.id,
         customerId,
         ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
         ...(customerPhone.trim() ? { customerPhone: customerPhone.trim() } : {}),
         ...(customerEmail.trim() ? { customerEmail: customerEmail.trim() } : {}),
         items: saleItems,
+        taxMode: posTax.mode, taxRate: posTax.rate, expectedTotal: total,
         payments,
         type: "DIRECT_SALE" as const,
         saleType: useWholesalePrices ? ("WHOLESALE" as const) : ("POS" as const),
         saleChannel: useWholesalePrices ? "WHOLESALE" : "POS",
         discount: discountVal,
-        discountType: loyaltyRedeem > 0 ? ("FIXED" as const) : discountType,
+        discountType:
+          loyaltyRedeem > 0
+            ? ("FIXED" as const)
+            : multipleDiscountsEnabled && displayDiscountPercentSum > 0
+              ? ("PERCENTAGE" as const)
+              : discountType,
+        ...(multipleDiscountsEnabled &&
+        (parseFloat(discountAmount) > 0 || parseFloat(discountPercent2) > 0)
+          ? {
+              discountPercent1: parseFloat(discountAmount) || 0,
+              discountPercent2: parseFloat(discountPercent2) || 0,
+            }
+          : {}),
         notes:
           notes ||
           [
-            editingSaleId ? "Quick POS Sale (edited)" : "Quick POS Sale",
+            editingSaleId
+              ? "Quick POS Sale (edited)"
+              : preOrderMode
+                ? "Pre-order (awaiting stock)"
+                : "Quick POS Sale",
             useWholesalePrices ? "WHOLESALE" : null,
             useSplit ? "SPLIT" : null,
           ]
@@ -3016,12 +3811,14 @@ const QuickPOSPage: React.FC = () => {
         ...(!editingSaleId && loyaltyRedeem > 0
           ? { loyaltyRedeemPoints: loyaltyRedeem }
           : {}),
+        ...(isAdvancePayment ? { isAdvancePayment: true } : {}),
         ...(isPartialPayment && advanceDueDate ? { advanceDueDate } : {}),
         // Do not create a new job when editing an existing sale
         ...(!editingSaleId && saleJob.isJob && saleJob.title.trim()
           ? { job: { ...saleJob, title: saleJob.title.trim() } }
           : {}),
         ...(user.businessId ? { businessId: user.businessId } : {}),
+        ...(awaitingStock ? { awaitingStock: true } : {}),
       };
 
       const saleRes = editingSaleId
@@ -3044,7 +3841,9 @@ const QuickPOSPage: React.FC = () => {
       }
 
       const editedSaleId = editingSaleId;
+      setOriginalEditStock(new Map());
       setEditingSaleId(null);
+    setEditingTax(null);
       setEditingSaleNumber(null);
 
       setSaleResult({
@@ -3095,7 +3894,7 @@ const QuickPOSPage: React.FC = () => {
           // Opt-in raw ESC/POS path: prints through QZ Tray with no Chrome
           // print window at all, and the drawer kick rides in the same job.
           // Only runs when the location explicitly enabled it AND QZ Tray is
-          // actually reachable — otherwise it falls straight through to the
+          // actually reachable  otherwise it falls straight through to the
           // existing browser print below, byte for byte unchanged.
           let qzPrinted = false;
           if (printerConf?.useRawEscposPrint && printerConf.printerName) {
@@ -3140,20 +3939,22 @@ const QuickPOSPage: React.FC = () => {
 
   // ─── Print handler ─────────────────────────────────────────────────────────
 
-  const handlePrint = async (format?: "a4" | "80mm" | "58mm" | "thermal") => {
+  const handlePrint = async (
+    format?: "a4" | "a3" | "80mm" | "58mm" | "thermal",
+  ) => {
     if (!saleResult) return;
 
-    const printFormat: "a4" | "80mm" | "58mm" =
-      format === "a4"
-        ? "a4"
+    const printFormat: "a4" | "a3" | "80mm" | "58mm" =
+      format === "a4" || format === "a3"
+        ? format
         : format === "thermal"
           ? resolveThermalFormat()
-          : ((format as "a4" | "80mm" | "58mm" | undefined) ??
+          : ((format as "a4" | "a3" | "80mm" | "58mm" | undefined) ??
             resolveThermalFormat());
 
     try {
       if (saleResult.paymentStatus === "PARTIAL") {
-        await printAcknowledgement(saleResult.saleId, printFormat);
+        await printAcknowledgement(saleResult.saleId, printFormat === "a3" ? "a4" : printFormat);
         return;
       }
       await silentPrintInvoice(saleResult.saleId, {
@@ -3179,6 +3980,86 @@ const QuickPOSPage: React.FC = () => {
       return;
     }
     setStep("customer");
+  };
+
+  const toggleCourierDelivery = () => {
+    if (!canUseCourier) {
+      toast.error("Courier is not available for your account");
+      return;
+    }
+    setCourierEnabled((value) => {
+      const next = !value;
+      if (next) {
+        setShippingCharge(0);
+        setInsuranceCharge(0);
+        setAdditionalCharges(0);
+        setCourierWeight(1);
+        setCourierTrackingNumber("");
+        setPaymentMethod("COD");
+        setCashReceived("");
+        setIsAdvancePayment(false);
+        setAdvanceDueDate("");
+        setPartialAmountInput("");
+        setSplitRows([]);
+      } else {
+        setShippingCharge(0);
+        setInsuranceCharge(0);
+        setAdditionalCharges(0);
+        setCourierWeight(1);
+        setCourierTrackingNumber("");
+      }
+      return next;
+    });
+  };
+
+  const openPosExchange = () => {
+    if (cart.length === 0) {
+      toast.error("Add replacement items to the cart first");
+      return;
+    }
+    const missingUsed = cart.find(item => item.requiresUsedProducts && !item.usedProducts?.length);
+    if (missingUsed) {
+      toast.error(`Select used products for ${missingUsed.name}`);
+      setUsedProductsLineId(missingUsed.id);
+      return;
+    }
+    const missingImei = cart.find(
+      (item) =>
+        isWarrantyIssuingLine(item) && !String(item.serialNumber || "").trim(),
+    );
+    if (missingImei) {
+      toast.error(`Enter IMEI / serial for ${missingImei.name}`);
+      return;
+    }
+    setShowPosExchange(true);
+  };
+
+  const wizardNext = () => {
+    if (step === "cart") goToCustomer();
+    else if (step === "customer") goToPayment();
+    else if (step === "payment") void handleProcessSale();
+  };
+
+  const selectPaymentByDigit = (digit: string) => {
+    const map: Record<string, PaymentMethod> = {
+      "1": courierEnabled ? "COD" : "CASH",
+      "2": "CARD",
+      "3": "BANK_TRANSFER",
+      "4": "KOKO",
+      "5": "MINTPAY",
+      "6": "PAZY",
+    };
+    const val = map[digit];
+    if (!val) return;
+    setPaymentMethod(val);
+    setPartialAmountInput("");
+    if (["KOKO", "MINTPAY", "PAZY", "COD"].includes(val)) {
+      setSplitRows([]);
+    }
+    if (val !== "CASH") {
+      setIsAdvancePayment(false);
+      setAdvanceDueDate("");
+    }
   };
 
   // Advance Payment = Job sale. Toggled from the customer step. Turning it on
@@ -3267,6 +4148,7 @@ const QuickPOSPage: React.FC = () => {
     },
     discountAmount,
     discountType,
+    discountPercent2,
     notes,
     loyaltyRedeemInput,
   });
@@ -3296,6 +4178,7 @@ const QuickPOSPage: React.FC = () => {
     if (snap.discountType === "PERCENTAGE" || snap.discountType === "FIXED") {
       setDiscountType(snap.discountType);
     }
+    setDiscountPercent2(snap.discountPercent2 || "");
     setNotes(snap.notes || "");
     setLoyaltyRedeemInput(snap.loyaltyRedeemInput || "");
     setStep("cart");
@@ -3386,30 +4269,42 @@ const QuickPOSPage: React.FC = () => {
     setHeldCarts(Array.isArray(rows) ? rows : []);
   };
 
-  const holdCurrentCart = async () => {
+  const openHoldNoteModal = () => {
     if (cart.length === 0 || holdingCart) return;
     if (!posLocationId) {
       toast.error("Select a branch/location before holding the cart");
       return;
     }
-    const note =
-      window.prompt(
-        "Hold note (customer name or phone)?",
-        customerName || customerPhone || "",
-      ) ?? "";
+    setHoldNoteDraft(customerName || customerPhone || "");
+    setShowHoldNoteModal(true);
+  };
+
+  const confirmHoldCart = async () => {
+    if (cart.length === 0 || holdingCart) return;
+    if (!posLocationId) {
+      toast.error("Select a branch/location before holding the cart");
+      return;
+    }
+    const note = holdNoteDraft.trim();
     setHoldingCart(true);
     try {
       const res = await createHeldCart({
         locationId: posLocationId,
-        note: note.trim() || undefined,
+        note: note || undefined,
         cartJson: buildHeldSnapshot(),
         itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
         totalAmount: subtotal,
       });
-      if (!res?.success && !res?.data) {
-        throw new Error(res?.message || "Failed to hold cart");
+      const ok =
+        (res as { ok?: boolean } | null)?.ok === true ||
+        res?.success === true ||
+        !!(res as { data?: unknown } | null)?.data;
+      if (!ok) {
+        throw new Error(
+          (res as { message?: string } | null)?.message || "Failed to hold cart",
+        );
       }
-      toast.success("Cart held   no sale or stock change");
+      setShowHoldNoteModal(false);
       clearCart();
       try {
         sessionStorage.removeItem(POS_OPEN_CART_BACKUP_KEY);
@@ -3425,6 +4320,10 @@ const QuickPOSPage: React.FC = () => {
     }
   };
 
+  const holdCurrentCart = async () => {
+    openHoldNoteModal();
+  };
+
   const resumeHeldCart = async (id: string) => {
     if (cart.length > 0) {
       const ok = window.confirm("Replace the current cart with the held cart?");
@@ -3433,6 +4332,12 @@ const QuickPOSPage: React.FC = () => {
     const res = await getHeldCart(id);
     const row = res?.data as PosHeldCartRecord | undefined;
     const snap = row?.cartJson;
+    if (!res || (res as { ok?: boolean }).ok === false) {
+      toast.error(
+        (res as { message?: string } | null)?.message || "Could not load held cart",
+      );
+      return;
+    }
     if (!snap || !Array.isArray(snap.cart) || snap.cart.length === 0) {
       toast.error("Held cart is empty");
       return;
@@ -3472,7 +4377,7 @@ const QuickPOSPage: React.FC = () => {
       /* ignore quota */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, customerName, customerPhone, customerEmail, discountAmount, discountType, notes, posLocationId]);
+  }, [cart, customerName, customerPhone, customerEmail, discountAmount, discountType, discountPercent2, notes, posLocationId]);
 
   useEffect(() => {
     if (!posLocationId || cartBackupRestoredRef.current) return;
@@ -3524,99 +4429,314 @@ const QuickPOSPage: React.FC = () => {
 
   const holdCurrentCartRef = useRef(holdCurrentCart);
   holdCurrentCartRef.current = holdCurrentCart;
-
   const expressCheckoutRef = useRef(expressCheckout);
   expressCheckoutRef.current = expressCheckout;
   const requestClearCartRef = useRef(requestClearCart);
   requestClearCartRef.current = requestClearCart;
-
   const applyWholesaleModeRef = useRef(applyWholesaleMode);
   applyWholesaleModeRef.current = applyWholesaleMode;
   const openRegisterRef = useRef(openRegister);
   openRegisterRef.current = openRegister;
+  const goToCustomerRef = useRef(goToCustomer);
+  goToCustomerRef.current = goToCustomer;
+  const goToPaymentRef = useRef(goToPayment);
+  goToPaymentRef.current = goToPayment;
+  const goBackRef = useRef(goBack);
+  goBackRef.current = goBack;
+  const wizardNextRef = useRef(wizardNext);
+  wizardNextRef.current = wizardNext;
+  const handleProcessSaleRef = useRef(handleProcessSale);
+  handleProcessSaleRef.current = handleProcessSale;
+  const saveCurrentQuoteRef = useRef(saveCurrentQuote);
+  saveCurrentQuoteRef.current = saveCurrentQuote;
+  const openPosExchangeRef = useRef(openPosExchange);
+  openPosExchangeRef.current = openPosExchange;
+  const toggleCourierDeliveryRef = useRef(toggleCourierDelivery);
+  toggleCourierDeliveryRef.current = toggleCourierDelivery;
+  const toggleAdvancePaymentRef = useRef(toggleAdvancePayment);
+  toggleAdvancePaymentRef.current = toggleAdvancePayment;
+  const selectPaymentByDigitRef = useRef(selectPaymentByDigit);
+  selectPaymentByDigitRef.current = selectPaymentByDigit;
+  const enableSplitTenderRef = useRef(enableSplitTender);
+  enableSplitTenderRef.current = enableSplitTender;
+  const openCustomerDisplayRef = useRef(openCustomerDisplay);
+  openCustomerDisplayRef.current = openCustomerDisplay;
+  const loadRecentSalesRef = useRef(loadRecentSales);
+  loadRecentSalesRef.current = loadRecentSales;
+  const refreshHeldCartsRef = useRef(refreshHeldCarts);
+  refreshHeldCartsRef.current = refreshHeldCarts;
+  const refreshQuotationsRef = useRef(refreshQuotations);
+  refreshQuotationsRef.current = refreshQuotations;
+  const changePosLayoutRef = useRef(changePosLayout);
+  changePosLayoutRef.current = changePosLayout;
+  // stepRef is declared earlier (scanner / courier capture) and kept in sync there
+  const posLayoutRef = useRef(posLayout);
+  posLayoutRef.current = posLayout;
+  const useWholesalePricesRef = useRef(useWholesalePrices);
+  useWholesalePricesRef.current = useWholesalePrices;
+  const customerDisplayEnabledRef = useRef(customerDisplayEnabled);
+  customerDisplayEnabledRef.current = customerDisplayEnabled;
+  const isSplitTenderRef = useRef(isSplitTender);
+  isSplitTenderRef.current = isSplitTender;
+  const canSplitPayRef = useRef(canSplitPay);
+  canSplitPayRef.current = canSplitPay;
 
-  // Cashier shortcuts. Enter is intentionally NOT bound to pay   HID barcode
-  // scanners send Enter after each scan and must not complete the sale.
   useEffect(() => {
+    if (cart.length === 0) setShowCartExpanded(false);
+  }, [cart.length]);
+
+  // Cashier shortcuts. Enter alone is NOT bound to pay  HID barcode scanners
+  // send Enter after each scan and must not complete the sale.
+  useEffect(() => {
+    const clickFirst = (selector: string) => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>(selector);
+      buttons[0]?.click();
+    };
+
     const onShortcut = (e: KeyboardEvent) => {
+      const key = e.key;
+      const lower = key.toLowerCase();
+      if (usedProductsLineId) {
+        if (key === 'Escape') { e.preventDefault(); setUsedProductsLineId(null); }
+        return;
+      }
+      if (showCartExpanded && key === "Escape") {
+        if (freePickerOffer || keypadProduct) return;
+        e.preventDefault();
+        setShowCartExpanded(false);
+        return;
+      }
+      if (e.isComposing || e.keyCode === 229) return;
+      const inField = isEditableKeyboardTarget(e.target);
+      const modalOpen =
+        showShortcutHelp ||
+        showScanner ||
+        showBarcodeSelect ||
+        showCourierTrackingScanner ||
+        showAiListScan ||
+        showQuotations ||
+        showHeldCarts ||
+        showCartExpanded ||
+        showRecentSales ||
+        showPosReturn ||
+        showPosExchange ||
+        showHoldNoteModal ||
+        showRegister ||
+        showCloseRegister;
+
+      if (key === "F1") {
+        if (inField || modalOpen) return;
+        e.preventDefault();
+        setShowShortcutHelp(true);
+        return;
+      }
+
+      if (key === "Escape") {
+        if (modalOpen) return;
+        if (
+          !inField &&
+          (stepRef.current === "customer" || stepRef.current === "payment")
+        ) {
+          e.preventDefault();
+          goBackRef.current();
+          return;
+        }
+        if (
+          !inField &&
+          productSearchInputRef.current &&
+          document.activeElement === productSearchInputRef.current &&
+          productSearchInputRef.current.value
+        ) {
+          e.preventDefault();
+          setProductSearch("");
+          return;
+        }
+        return;
+      }
+
       if (
         showScanner ||
         showBarcodeSelect ||
         showCourierTrackingScanner ||
         showPosReturn ||
-        showPosExchange
-      )
+        showPosExchange ||
+        showShortcutHelp
+      ) {
         return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      }
 
-      if (e.key === "F4") {
+      if (key === "F4") {
         e.preventDefault();
         productSearchInputRef.current?.focus();
         productSearchInputRef.current?.select();
         return;
       }
-      if (e.key === "F2") {
+      if (key === "F2") {
         e.preventDefault();
-        const buttons = document.querySelectorAll<HTMLButtonElement>(
-          "[data-pos-qty-plus]",
-        );
-        buttons[buttons.length - 1]?.focus();
+        clickFirst("[data-pos-qty-plus]");
         return;
       }
-      if (e.key === "?" || (e.shiftKey && e.key === "/")) {
-        if (isEditableKeyboardTarget(e.target)) return;
+      if (key === "F3") {
         e.preventDefault();
-        setShowShortcutHelp((open) => !open);
+        clickFirst("[data-pos-qty-minus]");
+        return;
+      }
+      if (key === "F5") {
+        e.preventDefault();
+        setShowScanner(true);
+        return;
+      }
+      if (key === "F6") {
+        e.preventDefault();
+        if (stepRef.current === "cart") goToCustomerRef.current();
+        requestAnimationFrame(() => {
+          customerSearchInputRef.current?.focus();
+          customerSearchInputRef.current?.select();
+        });
+        return;
+      }
+      if (key === "F9" || key === "F10") {
+        e.preventDefault();
+        if (stepRef.current === "payment") {
+          void handleProcessSaleRef.current();
+        } else {
+          wizardNextRef.current();
+        }
         return;
       }
 
-      if (isEditableKeyboardTarget(e.target)) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !inField) {
+        const filterMap: Record<
+          string,
+          "all" | "products" | "services" | "reload"
+        > = {
+          "1": "all",
+          "2": "products",
+          "3": "services",
+          "4": "reload",
+        };
+        if (filterMap[key]) {
+          e.preventDefault();
+          setSelectedItemType(filterMap[key]);
+          return;
+        }
+      }
 
-      if (e.shiftKey && e.key.toLowerCase() === "e") {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (key === "?" || (e.shiftKey && key === "/")) {
+        if (inField || modalOpen) return;
         e.preventDefault();
-        expressCheckoutRef.current("CASH");
+        setShowShortcutHelp(true);
         return;
       }
-      if (e.shiftKey && e.key.toLowerCase() === "c") {
+
+      if (e.shiftKey && key === "Enter") {
+        if (inField) return;
         e.preventDefault();
-        requestClearCartRef.current();
+        wizardNextRef.current();
         return;
       }
-      if (e.shiftKey && e.key.toLowerCase() === "h") {
+
+      if (inField) return;
+
+      if (
+        stepRef.current === "payment" &&
+        !e.shiftKey &&
+        ["1", "2", "3", "4", "5", "6"].includes(key)
+      ) {
         e.preventDefault();
-        void holdCurrentCartRef.current();
+        selectPaymentByDigitRef.current(key);
         return;
       }
-      if (e.shiftKey && e.key.toLowerCase() === "r") {
-        e.preventDefault();
-        setShowPosReturn(true);
-        return;
-      }
-      if (e.shiftKey && e.key.toLowerCase() === "w") {
-        e.preventDefault();
-        applyWholesaleModeRef.current(!useWholesalePrices);
-        return;
-      }
-      if (e.shiftKey && e.key.toLowerCase() === "x") {
-        e.preventDefault();
-        setShowPosExchange(true);
-        return;
-      }
-      if (e.shiftKey && e.key.toLowerCase() === "g") {
-        e.preventDefault();
-        void openRegisterRef.current();
-      }
+
+      if (!e.shiftKey) return;
+
+      const actions: Record<string, () => void> = {
+        e: () => expressCheckoutRef.current("CASH"),
+        d: () => expressCheckoutRef.current("CARD"),
+        c: () => requestClearCartRef.current(),
+        h: () => void holdCurrentCartRef.current(),
+        p: () => {
+          void refreshHeldCartsRef.current();
+          setShowHeldCarts(true);
+        },
+        q: () => void saveCurrentQuoteRef.current(),
+        o: () => {
+          void refreshQuotationsRef.current();
+          setShowQuotations(true);
+        },
+        a: () => setShowAiListScan(true),
+        r: () => setShowPosReturn(true),
+        x: () => openPosExchangeRef.current(),
+        w: () =>
+          applyWholesaleModeRef.current(!useWholesalePricesRef.current),
+        t: () => {
+          void loadRecentSalesRef.current();
+          setShowRecentSales(true);
+        },
+        g: () => void openRegisterRef.current(),
+        l: () =>
+          changePosLayoutRef.current(
+            posLayoutRef.current === "classic" ? "checkout" : "classic",
+          ),
+        m: () => {
+          if (!customerDisplayEnabledRef.current) {
+            toast.error("Customer display is disabled in POS settings");
+            return;
+          }
+          openCustomerDisplayRef.current();
+        },
+        j: () => {
+          if (stepRef.current === "cart") goToCustomerRef.current();
+          toggleAdvancePaymentRef.current();
+        },
+        v: () => {
+          if (stepRef.current === "cart") goToCustomerRef.current();
+          toggleCourierDeliveryRef.current();
+        },
+        b: () => {
+          if (stepRef.current !== "payment") {
+            if (stepRef.current === "cart") goToCustomerRef.current();
+            else goToPaymentRef.current();
+            return;
+          }
+          if (!canSplitPayRef.current) {
+            toast.error("Split tender is not available for this payment");
+            return;
+          }
+          if (isSplitTenderRef.current) setSplitRows([]);
+          else enableSplitTenderRef.current();
+        },
+        s: () => setShowScanner(true),
+      };
+
+      const run = actions[lower];
+      if (!run) return;
+      e.preventDefault();
+      run();
     };
 
     document.addEventListener("keydown", onShortcut);
     return () => document.removeEventListener("keydown", onShortcut);
   }, [
+    usedProductsLineId,
     showScanner,
     showBarcodeSelect,
     showCourierTrackingScanner,
     showPosReturn,
     showPosExchange,
-    useWholesalePrices,
+    showShortcutHelp,
+    showAiListScan,
+    showQuotations,
+    showHeldCarts,
+    showCartExpanded,
+    freePickerOffer,
+    keypadProduct,
+    showRecentSales,
+    showHoldNoteModal,
+    showRegister,
+    showCloseRegister,
   ]);
 
   // ─── Render ─────────────────────────────────────────────────────────────────
@@ -3651,12 +4771,417 @@ const QuickPOSPage: React.FC = () => {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="text-center">
-          <Loader2 className="w-10 h-10 animate-spin text-[#1e3a8a] mx-auto mb-3" />
-          <p className="text-gray-600 font-medium">Loading Quick POS…</p>
+          <Loader2 className="w-10 h-10 animate-spin text-orange-800 mx-auto mb-3" />
+          <p className="text-gray-600 font-medium">
+            Loading {preOrderMode ? "Pre-order POS" : "Quick POS"}…
+          </p>
         </div>
       </div>
     );
   }
+
+  const renderCartLine = (item: CartItem, displayIdx: number, expanded = false) => {
+    const cardLayout = isCheckoutLayout || expanded;
+    const itemDisc = lineDiscountLkr(item);
+    const itemTotal = cartLineTotal(item);
+    return (
+    <li
+      key={item.id}
+      className={`px-4 py-3 space-y-2 ${
+        expanded
+          ? "min-w-0 rounded-lg border border-gray-200"
+          : cardLayout
+            ? "lg:min-w-0 lg:rounded-lg lg:border lg:border-gray-200 lg:p-2.5"
+            : ""
+      } ${
+        displayIdx === 0 && cart.length > 1 ? "bg-blue-50/60" : ""
+      }`}
+    >
+      <div className={`flex items-center gap-3 ${cardLayout ? "lg:flex-col lg:items-start lg:gap-2" : ""}`}>
+      <div className={`flex-1 min-w-0 ${cardLayout ? "lg:w-full" : ""}`}>
+        <p className={`text-xs font-semibold text-gray-800 truncate ${cardLayout ? "lg:whitespace-normal lg:break-words" : ""}`}>
+          {item.isFreeItem ? (
+            <span className="mr-1 inline-flex items-center rounded bg-emerald-100 text-emerald-800 px-1 py-0.5 text-[10px] font-bold">
+              FREE
+            </span>
+          ) : null}
+          {isStockOnlyLine(item) ? (
+            <span
+              className="mr-1 inline-flex items-center rounded bg-amber-100 text-amber-800 px-1 py-0.5 text-[10px] font-bold"
+              title="Price and cost are 0: stock is deducted, but this line is not printed on the bill"
+            >
+              STOCK ONLY
+            </span>
+          ) : null}
+          {item.isReload
+            ? item.reloadPhone
+              ? `${item.name} · ${item.reloadPhone}`
+              : item.name
+            : item.name}
+        </p>
+        {item.isFreeItem && item.freeOfferName ? (
+          <p className="text-[10px] text-emerald-700 mt-0.5 truncate">
+            {item.freeOfferName}
+            {item.freeOfferBuyQty != null &&
+            item.freeOfferFreeQty != null
+              ? ` · Buy ${item.freeOfferBuyQty} Get ${item.freeOfferFreeQty}`
+              : ""}
+          </p>
+        ) : null}
+        {item.isReload ? (
+          <p className="text-xs text-emerald-700 font-medium mt-0.5">
+            Reload {getCurrencyCode()}{formatMoneyAmount(item.quantity)}
+            {item.price !== 1
+              ? ` · ${formatCurrency(item.price * item.quantity)}`
+              : ""}
+          </p>
+        ) : item.isFreeItem ? (
+          <p className="text-xs text-orange-800 font-medium mt-0.5">
+            {formatCurrency(item.price)}
+          </p>
+        ) : !item.isService ? (
+          <div className="mt-0.5 flex items-center gap-1 flex-wrap text-xs font-medium text-orange-800">
+            <span className="text-[10px] text-gray-500">{getCurrencyCode()}</span>
+            <CartNumberInput
+              value={Number.isFinite(item.price) ? item.price : 0}
+              step="0.01"
+              ariaLabel={`Unit price for ${item.name}`}
+              title="Edit the price for this sale only"
+              onCommit={(next) => updateLinePrice(item.id, next)}
+              className="w-24 rounded-md border border-gray-200 hover:border-gray-300 focus:border-brand-orange px-1.5 py-0.5 text-xs font-semibold text-orange-800 focus:outline-none focus:ring-1 focus:ring-brand-orange/30"
+            />
+            {isWeighted(item) && (
+              <span className="text-[10px] text-gray-500">
+                / {String(item.unitOfMeasure ?? "").toLowerCase()}
+              </span>
+            )}
+            {item.retailPrice != null &&
+              Number(item.retailPrice) !== Number(item.price) &&
+              !(useWholesalePrices &&
+                Number(item.wholesalePrice) === Number(item.price)) && (
+                <span className="text-[10px] text-gray-400 line-through">
+                  {formatCurrency(Number(item.retailPrice))}
+                </span>
+              )}
+            {useWholesalePrices &&
+              Number(item.wholesalePrice) > 0 &&
+              Number(item.wholesalePrice) === Number(item.price) && (
+                <span className="rounded bg-violet-100 text-violet-700 px-1 text-[9px] font-bold">
+                  WHOLESALE
+                </span>
+              )}
+          </div>
+        ) : (
+          <div className="mt-1 flex items-center gap-1.5">
+            <span className="text-[10px] text-gray-500">
+              Amount
+            </span>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={
+                Number.isFinite(item.price) ? item.price : 0
+              }
+              onChange={(e) =>
+                updateServicePrice(
+                  item.id,
+                  Number(e.target.value),
+                )
+              }
+              className="w-20 rounded-md border border-gray-300 px-2 py-0.5 text-xs text-gray-800"
+            />
+          </div>
+        )}
+        {!item.isReload && !item.isFreeItem && (
+          <p className="mt-0.5 text-[11px] text-gray-500">
+            {formatCurrency(Number(item.price) || 0)} ×{" "}
+            {isWeighted(item)
+              ? formatQty(item.quantity, item)
+              : item.quantity}{" "}
+            ={" "}
+            <span className="font-bold text-gray-800">
+              {formatCurrency(
+                (Number(item.price) || 0) * Number(item.quantity),
+              )}
+            </span>
+            {itemDisc > 0 && (
+              <span className="font-bold text-green-600">
+                {" "}→ {formatCurrency(itemTotal)}
+              </span>
+            )}
+          </p>
+        )}
+      </div>
+      {item.isReload ? (
+        <div className="flex items-center gap-1.5">
+          <span className="text-sm font-bold text-gray-800">
+            {formatCurrency(item.price * item.quantity)}
+          </span>
+          <button
+            onClick={() => removeFromCart(item.id)}
+            className="ml-1 text-red-300 hover:text-red-500"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ) : isWarrantyCartLine(item) ? (
+        <div className="flex items-center gap-1.5">
+          <span className="w-6 text-center text-sm font-bold text-gray-800">
+            1
+          </span>
+          <button
+            onClick={() => removeFromCart(item.id)}
+            className="ml-1 text-red-300 hover:text-red-500"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-pos-qty-minus
+            onClick={() =>
+              updateQty(
+                item.id,
+                roundQty(item.quantity - stepOf(item)),
+              )
+            }
+            className="w-6 h-6 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center"
+          >
+            <Minus className="w-3 h-3 text-gray-600" />
+          </button>
+          {isWeighted(item) ? (
+            <button
+              type="button"
+              onClick={() => {
+                const p = products.find((pr) => pr.id === item.id);
+                if (p) setKeypadProduct(p);
+              }}
+              className="min-w-14 rounded px-1 text-center text-sm font-bold text-gray-800 underline decoration-dotted underline-offset-2 hover:text-orange-600"
+              title="Tap to type an exact amount"
+            >
+              {formatQty(item.quantity, item)}
+            </button>
+          ) : (
+            <CartNumberInput
+              value={item.quantity}
+              min={1}
+              step="1"
+              ariaLabel={`Quantity for ${item.name}`}
+              title="Type a quantity, then Enter"
+              onCommit={(next) => updateQty(item.id, Math.round(next))}
+              className="w-12 rounded-md border border-gray-200 hover:border-gray-300 focus:border-brand-orange px-1 py-0.5 text-center text-sm font-bold text-gray-800 focus:outline-none focus:ring-1 focus:ring-brand-orange/30 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+          )}
+          <button
+            type="button"
+            data-testid="quick-pos-qty-plus"
+            data-pos-qty-plus
+            onClick={() =>
+              updateQty(
+                item.id,
+                roundQty(item.quantity + stepOf(item)),
+              )
+            }
+            className="w-6 h-6 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center"
+          >
+            <Plus className="w-3 h-3 text-gray-600" />
+          </button>
+          <button
+            onClick={() => removeFromCart(item.id)}
+            className="ml-1 text-red-300 hover:text-red-500"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      </div>
+      {!item.isReload && !staffDiscountHidden && (
+        <div className={`flex items-center gap-1.5 pl-0.5 ${cardLayout ? "lg:flex-wrap" : ""}`}>
+          <Tag className="w-3 h-3 text-gray-400 shrink-0" />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={
+              item.lineDiscountValue
+                ? item.lineDiscountValue
+                : ""
+            }
+            onChange={(e) =>
+              updateLineDiscount(
+                item.id,
+                item.lineDiscountType || "FIXED",
+                e.target.value,
+              )
+            }
+            placeholder="0"
+            className="w-16 rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-800"
+          />
+          <select
+            value={item.lineDiscountType || "FIXED"}
+            onChange={(e) =>
+              updateLineDiscount(
+                item.id,
+                e.target.value as LineDiscountType,
+                item.lineDiscountValue
+                  ? String(item.lineDiscountValue)
+                  : "",
+              )
+            }
+            className="rounded-md border border-gray-200 px-1 py-0.5 text-[11px] bg-white text-gray-600"
+          >
+            <option value="FIXED">{getCurrencyCode()}</option>
+            <option value="PERCENTAGE">%</option>
+          </select>
+          {itemDisc > 0 && (
+            <span className="text-[11px] font-medium text-green-600">
+              −{formatCurrency(itemDisc)}
+            </span>
+          )}
+        </div>
+      )}
+      {isWarrantyCartLine(item) && (
+        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+          {item.issueWarranty === false ? (
+            <>
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
+                no warranty
+              </span>
+              <button
+                type="button"
+                onClick={() => setLineWarranty(item.id, true)}
+                className="text-[10px] font-medium text-emerald-700 underline underline-offset-2"
+              >
+                add warranty
+              </button>
+            </>
+          ) : (
+            <>
+              <WarrantyMonthsPicker
+                months={item.warrantyMonths}
+                defaultMonths={item.defaultWarrantyMonths}
+                onChange={(m) => setLineWarrantyMonths(item.id, m)}
+              />
+              <span className="text-[10px] text-emerald-700">
+                warranty card will be issued
+              </span>
+              <button
+                type="button"
+                onClick={() => setLineWarranty(item.id, false)}
+                className="text-[10px] font-medium text-gray-500 underline underline-offset-2"
+              >
+                skip
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!item.isReload && !item.trackSerials && (
+        <button type="button" onClick={() => setUsedProductsLineId(item.id)}
+          className={`mt-2 text-xs px-2 py-1 rounded border ${item.requiresUsedProducts && !item.usedProducts?.length ? 'border-red-300 text-red-700 bg-red-50' : 'border-orange-200 text-orange-700 bg-orange-50'}`}>
+          Used products{item.requiresUsedProducts ? ' *' : ''}: {item.usedProducts?.length || 0} · Edit
+        </button>
+      )}
+      {(isWarrantyIssuingLine(item) || item.trackSerials) && (
+        <input
+          value={item.serialNumber || ""}
+          onChange={(e) =>
+            updateSerialNumber(item.id, e.target.value)
+          }
+          placeholder={
+            item.trackSerials && Number(item.quantity) > 1
+              ? `${item.quantity} serials, comma separated`
+              : "IMEI / serial required"
+          }
+          className="w-full rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-mono text-gray-800"
+        />
+      )}
+      {!item.isFreeItem &&
+        (() => {
+          const active = cartFreeOffers.find(
+            ({ offer }) => offer.triggerProductId === item.productId,
+          );
+          if (!active) return null;
+          const { offer, ent, freeSel } = active;
+          // Several lines can share a product; the offer belongs to the first one only.
+          const ownerLine = cart.find(
+            (line) => !line.isFreeItem && line.productId === offer.triggerProductId,
+          );
+          if (ownerLine?.id !== item.id) return null;
+
+          if (skippedFreeOfferIds.has(offer.id)) {
+            return (
+              <div className="rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5 flex items-center justify-between gap-2">
+                <p className="text-[10px] text-gray-500 min-w-0 truncate">
+                  Free offer skipped · {offer.name}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openFreePickerForOffer(offer, ent)}
+                  className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 shrink-0"
+                >
+                  Select free
+                </button>
+              </div>
+            );
+          }
+
+          if (freeSel >= ent) {
+            return (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1 min-w-0 text-[10px] text-emerald-800">
+                  <Gift className="w-3 h-3 text-emerald-600 shrink-0" />
+                  <span className="truncate font-medium">
+                    Free applied ({freeSel}/{ent})
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openFreePickerForOffer(offer, ent)}
+                  className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 shrink-0"
+                >
+                  Change
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 space-y-1.5">
+              <p className="text-[10px] text-amber-900">
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Gift className="w-3 h-3 text-amber-600" />
+                  This product has a free offer.
+                </span>{" "}
+                {offer.name} · Buy {offer.buyQuantity} Get {offer.freeQuantity} · free {freeSel}/{ent}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => skipFreeOffer(offer.id)}
+                  className="flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-[10px] font-medium text-gray-700"
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openFreePickerForOffer(offer, ent)
+                  }
+                  className="flex-1 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white"
+                >
+                  Select free products
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+    </li>
+    );
+  };
 
   return (
     <div
@@ -3668,7 +5193,8 @@ const QuickPOSPage: React.FC = () => {
     >
       <PoleDisplayModal open={poleDisplay.setupOpen} onClose={poleDisplay.closeSetup} />
 
-      {keypadProduct && (
+      {keypadProduct && createPortal(
+        <div className="relative z-[120]">
         <QuantityKeypadModal
           product={keypadProduct}
           initialQuantity={
@@ -3685,6 +5211,8 @@ const QuickPOSPage: React.FC = () => {
           }}
           onClose={() => setKeypadProduct(null)}
         />
+        </div>,
+        document.body,
       )}
       {/* ═══ LEFT: Product Grid ═══════════════════════════════════════════════ */}
       <div
@@ -3694,193 +5222,218 @@ const QuickPOSPage: React.FC = () => {
             : "flex-[2] flex flex-col min-h-[50vh] lg:min-h-0 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden min-w-0"
         }
       >
-        {/* Header */}
-        <div className={`border-b border-gray-100 flex items-center gap-3 ${isCheckoutLayout ? "p-2.5 flex-wrap" : "p-4"}`}>
-          <Zap className="w-5 h-5 text-[#1e3a8a]" />
-          <h1 className={`font-bold text-gray-900 ${isCheckoutLayout ? "text-sm" : "text-lg"}`}>Quick POS</h1>
+        {/* Header  wrap so Register/Keys never clip inside overflow-hidden panel */}
+        <div className="border-b border-gray-100 flex flex-wrap items-center gap-x-2 gap-y-2 p-2.5 sm:p-3">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+            <Zap className={`w-5 h-5 shrink-0 ${preOrderMode ? "text-amber-600" : "text-orange-800"}`} />
+            <h1
+              data-testid="quick-pos-page"
+              className={`font-bold text-gray-900 shrink-0 ${isCheckoutLayout ? "text-sm" : "text-base sm:text-lg"}`}
+            >
+              {preOrderMode ? "Pre-order POS" : "Quick POS"}
+            </h1>
+            {preOrderMode && (
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-900 bg-amber-50 border border-amber-300 px-1.5 py-0.5 rounded">
+                Out of stock only
+              </span>
+            )}
 
-          {/* Working branch.
-              Org admin picks it here   "All branches" shows every branch's
-              stock for browsing, but a sale must name one branch, so checkout
-              stays blocked until one is chosen. A branch user is locked to the
-              branch assigned to their account and just sees which one it is. */}
-          {isOrgAdmin ? (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <MapPin
-                className={`w-4 h-4 ${selectedLocationId ? "text-[#1e3a8a]" : "text-amber-500"}`}
-              />
-              <select
-                value={selectedLocationId}
-                onChange={(e) => handleBranchChange(e.target.value)}
-                title="Branch to browse stock and record the sale against"
-                className={`px-2 py-1.5 text-xs font-semibold rounded-lg border bg-white focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30 max-w-[11rem] ${
-                  selectedLocationId
-                    ? "border-gray-200 text-gray-800"
-                    : "border-amber-300 text-amber-700 bg-amber-50"
+            {/* Working branch.
+                Org admin picks it here   "All branches" shows every branch's
+                stock for browsing, but a sale must name one branch, so checkout
+                stays blocked until one is chosen. A branch user is locked to the
+                branch assigned to their account and just sees which one it is. */}
+            {isOrgAdmin ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <MapPin
+                  className={`w-4 h-4 ${selectedLocationId ? "text-orange-800" : "text-amber-500"}`}
+                />
+                <select
+                  data-testid="quick-pos-branch-select"
+                  value={selectedLocationId}
+                  onChange={(e) => handleBranchChange(e.target.value)}
+                  title="Branch to browse stock and record the sale against"
+                  className={`px-2 py-1.5 text-xs font-semibold rounded-lg border bg-white focus:outline-none focus:ring-2 focus:ring-brand-orange/30 max-w-[11rem] ${
+                    selectedLocationId
+                      ? "border-gray-200 text-gray-800"
+                      : "border-amber-300 text-amber-700 bg-amber-50"
+                  }`}
+                >
+                  <option value="">All branches</option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              selectedLocationDetails?.name && (
+                <span
+                  title="Your assigned branch"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-orange-800 bg-brand-orange/10 border border-brand-orange/20 shrink-0 max-w-[11rem] truncate"
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{selectedLocationDetails.name}</span>
+                </span>
+              )
+            )}
+
+            <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50 shrink-0">
+              <button
+                type="button"
+                title="Classic: large product grid"
+                onClick={() => changePosLayout("classic")}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  posLayout === "classic"
+                    ? "bg-white text-orange-800 shadow-sm"
+                    : "text-gray-500 hover:text-gray-700"
                 }`}
               >
-                <option value="">All branches</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            selectedLocationDetails?.name && (
-              <span
-                title="Your assigned branch"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-[#1e3a8a]/10 border border-[#1e3a8a]/20 shrink-0 max-w-[11rem] truncate"
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Classic</span>
+              </button>
+              <button
+                type="button"
+                title="Checkout: compact products, wide payment"
+                onClick={() => changePosLayout("checkout")}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  posLayout === "checkout"
+                    ? "bg-white text-orange-800 shadow-sm"
+                    : "text-gray-500 hover:text-gray-700"
+                }`}
               >
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{selectedLocationDetails.name}</span>
-              </span>
-            )
-          )}
+                <Columns2 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Checkout</span>
+              </button>
+            </div>
+            {customerDisplayEnabled && (
+              <button
+                type="button"
+                onClick={openCustomerDisplay}
+                title="Open customer display on second screen"
+                className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
+                  customerDisplayActive
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-transparent"
+                }`}
+              >
+                <Monitor className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden xl:inline">
+                  {customerDisplayActive ? "Display on" : "Customer display"}
+                </span>
+              </button>
+            )}
+            {poleDisplay.supported && (
+              <button
+                type="button"
+                onClick={poleDisplay.openSetup}
+                title={
+                  poleDisplay.connected
+                    ? "Pole display connected   click to change settings"
+                    : "Set up the counter pole display (serial/COM)"
+                }
+                className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
+                  poleDisplay.connected
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-transparent"
+                }`}
+              >
+                <Tv2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden xl:inline">
+                  {poleDisplay.connected ? "Pole display on" : "Pole display"}
+                </span>
+              </button>
+            )}
+          </div>
 
-          <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+            <span className="text-xs text-gray-400 tabular-nums shrink-0 px-1">
+              {totalProducts} products
+            </span>
             <button
               type="button"
-              title="Classic: large product grid"
-              onClick={() => changePosLayout("classic")}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                posLayout === "classic"
-                  ? "bg-white text-[#1e3a8a] shadow-sm"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
+              data-testid="quick-pos-return"
+              title="POS return   Shift+R"
+              onClick={() => setShowPosReturn(true)}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 shrink-0"
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Classic</span>
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Return</span>
             </button>
             <button
               type="button"
-              title="Checkout: compact products, wide payment"
-              onClick={() => changePosLayout("checkout")}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                posLayout === "checkout"
-                  ? "bg-white text-[#1e3a8a] shadow-sm"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
+              title="Exchange   cart is the replacement   Shift+X"
+              onClick={openPosExchange}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 shrink-0"
             >
-              <Columns2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Checkout</span>
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Exchange</span>
+            </button>
+            <button
+              type="button"
+              title="Recent completed sales   Shift+T"
+              onClick={() => {
+                void loadRecentSales();
+                setShowRecentSales(true);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 shrink-0"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Recent</span>
+            </button>
+            <div
+              role="tablist"
+              aria-label="Price list"
+              title="Retail / wholesale prices   Shift+W"
+              className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!useWholesalePrices}
+                onClick={() => useWholesalePrices && applyWholesaleMode(false)}
+                className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  !useWholesalePrices
+                    ? "bg-white text-orange-800 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                Retail
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={useWholesalePrices}
+                onClick={() => !useWholesalePrices && applyWholesaleMode(true)}
+                className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  useWholesalePrices
+                    ? "bg-violet-600 text-white shadow-sm"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                Wholesale
+              </button>
+            </div>
+            <button
+              type="button"
+              title="Cash register   Shift+G"
+              onClick={() => void openRegister()}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 shrink-0"
+            >
+              <Banknote className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Register</span>
+            </button>
+            <button
+              type="button"
+              title="Keyboard shortcuts   F1 or ?"
+              onClick={() => setShowShortcutHelp(true)}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 shrink-0"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Keys</span>
             </button>
           </div>
-          {customerDisplayEnabled && (
-            <button
-              type="button"
-              onClick={openCustomerDisplay}
-              title="Open customer display on second screen"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                customerDisplayActive
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-transparent"
-              }`}
-            >
-              <Monitor className="w-3.5 h-3.5" />
-              {!isCheckoutLayout && (customerDisplayActive ? "Display on" : "Customer display")}
-            </button>
-          )}
-          {poleDisplay.supported && (
-            <button
-              type="button"
-              onClick={poleDisplay.openSetup}
-              title={
-                poleDisplay.connected
-                  ? "Pole display connected   click to change settings"
-                  : "Set up the counter pole display (serial/COM)"
-              }
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                poleDisplay.connected
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-transparent"
-              }`}
-            >
-              <Tv2 className="w-3.5 h-3.5" />
-              {!isCheckoutLayout && (poleDisplay.connected ? "Pole display on" : "Pole display")}
-            </button>
-          )}
-          <span className="ml-auto text-xs text-gray-400">
-            {totalProducts} products
-          </span>
-          <button
-            type="button"
-            title="POS return   Shift+R"
-            onClick={() => setShowPosReturn(true)}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Return</span>
-          </button>
-          <button
-            type="button"
-            title="Exchange   cart is the replacement   Shift+X"
-            onClick={() => {
-              if (cart.length === 0) {
-                toast.error("Add replacement items to the cart first");
-                return;
-              }
-              const missingImei = cart.find(
-                (item) =>
-                  isWarrantyIssuingLine(item) &&
-                  !String(item.serialNumber || "").trim(),
-              );
-              if (missingImei) {
-                toast.error(`Enter IMEI / serial for ${missingImei.name}`);
-                return;
-              }
-              setShowPosExchange(true);
-            }}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Exchange</span>
-          </button>
-          <button
-            type="button"
-            title="Recent completed sales"
-            onClick={() => {
-              void loadRecentSales();
-              setShowRecentSales(true);
-            }}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
-          >
-            <History className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Recent</span>
-          </button>
-          <button
-            type="button"
-            title={useWholesalePrices ? "Using wholesale prices   Shift+W" : "Retail prices   Shift+W"}
-            onClick={() => applyWholesaleMode(!useWholesalePrices)}
-            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold ${
-              useWholesalePrices
-                ? "text-violet-700 bg-violet-50 border border-violet-200"
-                : "text-slate-600 bg-slate-100 hover:bg-slate-200"
-            }`}
-          >
-            <span className="hidden sm:inline">
-              {useWholesalePrices ? "Wholesale" : "Retail"}
-            </span>
-          </button>
-          <button
-            type="button"
-            title="Cash register   Shift+G"
-            onClick={() => void openRegister()}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
-          >
-            <Banknote className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Register</span>
-          </button>
-          <button
-            type="button"
-            title="Keyboard shortcuts"
-            onClick={() => setShowShortcutHelp(true)}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Keys</span>
-          </button>
         </div>
 
         {/* Search + Category */}
@@ -3890,11 +5443,12 @@ const QuickPOSPage: React.FC = () => {
               <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
               <input
                 ref={productSearchInputRef}
+                data-testid="quick-pos-product-search"
                 type="text"
                 placeholder="Search by name, code, SKU, or ID…"
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
               />
               {productSearch && (
                 <button
@@ -3908,7 +5462,7 @@ const QuickPOSPage: React.FC = () => {
             <button
               onClick={() => setShowScanner(true)}
               disabled={scanning}
-              title="Scan barcode"
+              title="Scan barcode   F5 / Shift+S"
               className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors shrink-0 disabled:opacity-50"
             >
               <ScanLine className="w-4 h-4" />
@@ -3916,12 +5470,15 @@ const QuickPOSPage: React.FC = () => {
             </button>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
-            {[
-              { id: "all", label: "All" },
-              { id: "products", label: "Products" },
-              { id: "services", label: "Services" },
-              { id: "reload", label: "Reload" },
-            ].map((tab) => (
+            {(preOrderMode
+              ? [{ id: "products", label: "Out of stock" }]
+              : [
+                  { id: "all", label: "All" },
+                  { id: "products", label: "Products" },
+                  { id: "services", label: "Services" },
+                  { id: "reload", label: "Reload" },
+                ]
+            ).map((tab) => (
               <button
                 key={tab.id}
                 onClick={() =>
@@ -3930,14 +5487,48 @@ const QuickPOSPage: React.FC = () => {
                   )
                 }
                 className={`shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
-                  selectedItemType === tab.id
-                    ? "bg-[#1e3a8a] text-white"
+                  selectedItemType === tab.id ||
+                  (preOrderMode && tab.id === "products")
+                    ? preOrderMode
+                      ? "bg-amber-600 text-white"
+                      : "bg-brand-orange text-primary-foreground"
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                 }`}
               >
                 {tab.label}
               </button>
             ))}
+            {variantFilterApplies && variantGroups.length > 0 && (
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowVariantFilter(true)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                    variantFilterCount > 0
+                      ? "bg-brand-orange text-primary-foreground"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  Variants
+                  {variantFilterCount > 0 && (
+                    <span className="rounded-full bg-white/25 px-1.5 text-[10px]">
+                      {variantFilterCount}
+                    </span>
+                  )}
+                </button>
+                {variantFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setVariantFilters({})}
+                    title="Clear variant filter"
+                    className="p-1 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
             {categories.map((cat) => (
@@ -3946,7 +5537,7 @@ const QuickPOSPage: React.FC = () => {
                 onClick={() => setSelectedCategory(cat)}
                 className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                   selectedCategory === cat
-                    ? "bg-[#1e3a8a] text-white"
+                    ? "bg-brand-orange text-primary-foreground"
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                 }`}
               >
@@ -4003,7 +5594,7 @@ const QuickPOSPage: React.FC = () => {
                               {product.name}
                             </p>
                             <p className="mt-0.5 text-[11px] font-medium text-emerald-700">
-                              Balance: Rs.{product.stock.toLocaleString()}
+                              Balance: {getCurrencyCode()}{formatMoneyAmount(product.stock)}
                             </p>
                           </div>
                         </button>
@@ -4035,7 +5626,7 @@ const QuickPOSPage: React.FC = () => {
                         </div>
                         <div>
                           <label className="block text-xs font-medium text-gray-600 mb-1">
-                            Amount (LKR) / Cards
+                            Amount ({getCurrencyCode()}) / Cards
                           </label>
                           <input
                             type="number"
@@ -4068,7 +5659,11 @@ const QuickPOSPage: React.FC = () => {
           ) : displayedProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-40 text-gray-400">
               <Package className="w-10 h-10 mb-2" />
-              <p className="text-sm">No items found</p>
+              <p className="text-sm">
+                {preOrderMode
+                  ? "No out-of-stock products for this branch"
+                  : "No items found"}
+              </p>
             </div>
           ) : (
             <div
@@ -4087,20 +5682,33 @@ const QuickPOSPage: React.FC = () => {
                 return (
                   <button
                     key={product.id}
+                    data-testid="quick-pos-product"
+                    data-product-code={String((product as any).sku || (product as any).productCode || product.id)}
+                    data-product-name={String(product.name || "")}
                     onClick={() => addToCart(product)}
-                    disabled={!product.isService && !product.isReload && product.stock <= 0}
-                    className={`relative bg-white border text-left transition-all hover:shadow-md hover:border-[#1e3a8a]/40 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30 ${
+                    disabled={
+                      !preOrderMode &&
+                      !product.isService && !product.isMadeToOrder &&
+                      !product.isReload &&
+                      product.stock <= 0
+                    }
+                    className={`relative bg-white border text-left transition-all hover:shadow-md hover:border-brand-orange/40 focus:outline-none focus:ring-2 focus:ring-brand-orange/30 ${
                       isCheckoutLayout
                         ? "flex flex-col rounded-lg p-2"
                         : "flex flex-col rounded-xl p-3"
                     } ${
-                      !product.isService && !product.isReload && product.stock <= 0
+                      !preOrderMode &&
+                      !product.isService && !product.isMadeToOrder &&
+                      !product.isReload &&
+                      product.stock <= 0
                         ? "opacity-50 cursor-not-allowed"
                         : "cursor-pointer"
-                    } ${inCart ? "border-[#1e3a8a] bg-blue-50/30" : "border-gray-200"}`}
+                    } ${inCart ? "border-brand-orange bg-blue-50/30" : "border-gray-200"} ${
+                      preOrderMode ? "border-amber-200" : ""
+                    }`}
                   >
                     {inCart && !product.isReload && (
-                      <span className={`absolute bg-[#1e3a8a] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isCheckoutLayout ? "top-1 right-1" : "top-2 right-2"}`}>
+                      <span className={`absolute bg-brand-orange text-primary-foreground text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isCheckoutLayout ? "top-1 right-1" : "top-2 right-2"}`}>
                         {inCart.quantity}
                       </span>
                     )}
@@ -4130,7 +5738,7 @@ const QuickPOSPage: React.FC = () => {
                     <p className="text-xs font-semibold text-gray-800 line-clamp-2 leading-tight">
                       {product.name}
                     </p>
-                    {!product.isService && !product.isReload && (
+                    {!product.isService && !product.isMadeToOrder && !product.isReload && (
                       <div className="mt-0.5">
                         <WarrantyBadge
                           months={product.warrantyMonths}
@@ -4149,10 +5757,23 @@ const QuickPOSPage: React.FC = () => {
                           <span className="text-xs font-bold text-emerald-700">
                             Reload
                           </span>
+                        ) : useWholesalePrices && hasWholesalePrice(product) ? (
+                          <>
+                            <span className="text-xs font-bold text-violet-700">
+                              {isWeighted(product)
+                                ? formatUnitPrice(Number(product.wholesalePrice), product)
+                                : formatCurrency(Number(product.wholesalePrice))}
+                            </span>
+                            {!isCheckoutLayout && (
+                              <span className="block text-[10px] text-gray-400">
+                                Retail {formatCurrency(product.price)}
+                              </span>
+                            )}
+                          </>
                         ) : (
                           <>
                             <span
-                              className={`text-xs font-bold ${product.discountInfo ? "text-red-600" : "text-[#1e3a8a]"}`}
+                              className={`text-xs font-bold ${product.discountInfo ? "text-red-600" : "text-orange-800"}`}
                             >
                               {isWeighted(product)
                                 ? formatUnitPrice(product.price, product)
@@ -4161,6 +5782,11 @@ const QuickPOSPage: React.FC = () => {
                             {product.originalPrice !== undefined && !isCheckoutLayout && (
                               <span className="block text-[10px] text-gray-400 line-through">
                                 {formatCurrency(product.originalPrice)}
+                              </span>
+                            )}
+                            {useWholesalePrices && !product.isService && !product.isMadeToOrder && !isCheckoutLayout && (
+                              <span className="block text-[10px] text-amber-600">
+                                No wholesale price
                               </span>
                             )}
                           </>
@@ -4180,7 +5806,7 @@ const QuickPOSPage: React.FC = () => {
                         {product.isService
                           ? "Service"
                           : product.isReload
-                            ? `Rs.${product.stock.toLocaleString()}`
+                            ? `${getCurrencyCode()} ${formatMoneyAmount(product.stock)}`
                             : product.stock <= 0
                               ? "Out"
                               : `${product.stock} left`}
@@ -4276,7 +5902,7 @@ const QuickPOSPage: React.FC = () => {
         }
       >
         {/* Step bar */}
-        <div className="p-4 border-b border-gray-100">
+        <div className={`p-4 border-b border-gray-100 ${isCheckoutLayout ? "lg:py-2.5" : ""}`}>
           <StepBar current={step} />
         </div>
 
@@ -4300,8 +5926,14 @@ const QuickPOSPage: React.FC = () => {
                     void refreshHeldCarts();
                     setShowHeldCarts(true);
                   }}
-                  className="text-xs font-semibold text-[#1e3a8a] hover:underline"
+                  className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md border ${
+                    heldCarts.length > 0
+                      ? "text-amber-900 bg-amber-50 border-amber-300"
+                      : "text-orange-800 bg-white border-gray-200 hover:bg-gray-50"
+                  }`}
+                  title="Parked carts — Shift+P"
                 >
+                  <Pause className="w-3 h-3" />
                   Parked ({heldCarts.length})
                 </button>
                 <button
@@ -4310,7 +5942,7 @@ const QuickPOSPage: React.FC = () => {
                     void refreshQuotations();
                     setShowQuotations(true);
                   }}
-                  className="text-xs font-semibold text-[#1e3a8a] hover:underline"
+                  className="text-xs font-semibold text-orange-800 hover:underline"
                 >
                   Quotes ({quotations.length})
                 </button>
@@ -4333,6 +5965,15 @@ const QuickPOSPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={() => setShowCartExpanded(true)}
+                    title="View all cart items in a full screen view"
+                    className="text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 px-2 py-0.5 rounded-md flex items-center gap-1"
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                    Expand
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void saveCurrentQuote()}
                     disabled={savingQuote}
                     title="Save quotation"
@@ -4345,8 +5986,8 @@ const QuickPOSPage: React.FC = () => {
                     type="button"
                     onClick={() => void holdCurrentCart()}
                     disabled={holdingCart}
-                    title="Hold cart   Shift+H"
-                    className="text-xs text-amber-600 hover:text-amber-800 flex items-center gap-1 disabled:opacity-40"
+                    title="Hold cart — Shift+H"
+                    className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 px-2 py-0.5 rounded-md flex items-center gap-1 disabled:opacity-40"
                   >
                     <Pause className="w-3 h-3" />
                     Hold
@@ -4362,114 +6003,7 @@ const QuickPOSPage: React.FC = () => {
               )}
             </div>
 
-            {activeFreeOffers.length > 0 && cart.some((l) => !l.isFreeItem) && (
-              <div className="px-3 py-2 border-b border-emerald-100 bg-emerald-50/70 space-y-2">
-                {activeFreeOffers.map((offer) => {
-                  const paid = cart
-                    .filter(
-                      (l) =>
-                        !l.isFreeItem && l.productId === offer.triggerProductId,
-                    )
-                    .reduce((s, l) => s + Number(l.quantity), 0);
-                  const ent = computeFreeEntitlement(
-                    paid,
-                    Number(offer.buyQuantity),
-                    Number(offer.freeQuantity),
-                  );
-                  if (ent <= 0) return null;
-                  const freeSel = cart
-                    .filter((l) => l.isFreeItem && l.freeOfferId === offer.id)
-                    .reduce((s, l) => s + Number(l.quantity), 0);
-                  const skipped = skippedFreeOfferIds.has(offer.id);
-                  const fullySelected = freeSel >= ent;
-
-                  if (skipped) {
-                    return (
-                      <div
-                        key={offer.id}
-                        className="rounded-md border border-gray-200 bg-white px-2.5 py-2 flex items-center justify-between gap-2"
-                      >
-                        <p className="text-[11px] text-gray-500 min-w-0 truncate">
-                          Free offer skipped · {offer.name}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => openFreePickerForOffer(offer, ent)}
-                          className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 shrink-0"
-                        >
-                          Select free
-                        </button>
-                      </div>
-                    );
-                  }
-
-                  if (fullySelected) {
-                    return (
-                      <div
-                        key={offer.id}
-                        className="rounded-md border border-emerald-200 bg-white px-2.5 py-2 flex items-center justify-between gap-2"
-                      >
-                        <span className="flex items-center gap-1.5 min-w-0 text-[11px] text-emerald-800">
-                          <Gift className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span className="truncate font-medium">
-                            {offer.name}: free applied ({freeSel}/{ent})
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openFreePickerForOffer(offer, ent)}
-                          className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 shrink-0"
-                        >
-                          Change
-                        </button>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={offer.id}
-                      className="rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-2 space-y-2"
-                    >
-                      <div className="flex items-start gap-1.5">
-                        <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold text-amber-900">
-                            This product has a free offer
-                          </p>
-                          <p className="text-[10px] text-amber-800/90 mt-0.5">
-                            {offer.name} · Buy {offer.buyQuantity} Get{" "}
-                            {offer.freeQuantity} · free {freeSel}/{ent}
-                          </p>
-                          <p className="text-[10px] text-amber-700 mt-0.5">
-                            Select free products, or skip if you don&apos;t want
-                            them.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => skipFreeOffer(offer.id)}
-                          className="flex-1 rounded-md border border-gray-300 bg-white px-2 py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
-                        >
-                          Skip
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openFreePickerForOffer(offer, ent)}
-                          className="flex-1 rounded-md bg-emerald-600 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                        >
-                          Select free products
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex-1 overflow-y-auto">
+            <div ref={cartListRef} className="min-h-0 flex-1 overflow-y-auto">
               {cart.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-gray-400 p-8">
                   <ShoppingCart className="w-12 h-12 mb-3 opacity-30" />
@@ -4477,334 +6011,62 @@ const QuickPOSPage: React.FC = () => {
                   <p className="text-xs mt-1">Click products to add them</p>
                 </div>
               ) : (
-                <ul className="divide-y divide-gray-50">
-                  {cart.map((item) => {
-                    const itemDisc = lineDiscountLkr(item);
-                    const itemTotal = cartLineTotal(item);
-                    return (
-                    <li
-                      key={item.id}
-                      className="px-4 py-3 space-y-2"
-                    >
-                      <div className="flex items-center gap-3">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold text-gray-800 truncate">
-                          {item.isFreeItem ? (
-                            <span className="mr-1 inline-flex items-center rounded bg-emerald-100 text-emerald-800 px-1 py-0.5 text-[10px] font-bold">
-                              FREE
-                            </span>
-                          ) : null}
-                          {item.isReload
-                            ? item.reloadPhone
-                              ? `${item.name} · ${item.reloadPhone}`
-                              : item.name
-                            : item.name}
-                        </p>
-                        {item.isFreeItem && item.freeOfferName ? (
-                          <p className="text-[10px] text-emerald-700 mt-0.5 truncate">
-                            {item.freeOfferName}
-                            {item.freeOfferBuyQty != null &&
-                            item.freeOfferFreeQty != null
-                              ? ` · Buy ${item.freeOfferBuyQty} Get ${item.freeOfferFreeQty}`
-                              : ""}
-                          </p>
-                        ) : null}
-                        {item.isReload ? (
-                          <p className="text-xs text-emerald-700 font-medium mt-0.5">
-                            Reload Rs.{item.quantity.toLocaleString()}
-                            {item.price !== 1
-                              ? ` · ${formatCurrency(item.price * item.quantity)}`
-                              : ""}
-                          </p>
-                        ) : !item.isService ? (
-                          <p className="text-xs text-[#1e3a8a] font-medium mt-0.5">
-                            {formatCurrency(item.price)}
-                            {itemDisc > 0 ? (
-                              <span className="ml-1 text-green-600">
-                                · {formatCurrency(itemTotal)}
-                              </span>
-                            ) : null}
-                          </p>
-                        ) : (
-                          <div className="mt-1 flex items-center gap-1.5">
-                            <span className="text-[10px] text-gray-500">
-                              Amount
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={
-                                Number.isFinite(item.price) ? item.price : 0
-                              }
-                              onChange={(e) =>
-                                updateServicePrice(
-                                  item.id,
-                                  Number(e.target.value),
-                                )
-                              }
-                              className="w-20 rounded-md border border-gray-300 px-2 py-0.5 text-xs text-gray-800"
-                            />
-                          </div>
-                        )}
-                      </div>
-                      {item.isReload ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-bold text-gray-800">
-                            {formatCurrency(item.price * item.quantity)}
-                          </span>
-                          <button
-                            onClick={() => removeFromCart(item.id)}
-                            className="ml-1 text-red-300 hover:text-red-500"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : isWarrantyCartLine(item) ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-6 text-center text-sm font-bold text-gray-800">
-                            1
-                          </span>
-                          <button
-                            onClick={() => removeFromCart(item.id)}
-                            className="ml-1 text-red-300 hover:text-red-500"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() =>
-                              updateQty(
-                                item.id,
-                                roundQty(item.quantity - stepOf(item)),
-                              )
-                            }
-                            className="w-6 h-6 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center"
-                          >
-                            <Minus className="w-3 h-3 text-gray-600" />
-                          </button>
-                          {isWeighted(item) ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const p = products.find((pr) => pr.id === item.id);
-                                if (p) setKeypadProduct(p);
-                              }}
-                              className="min-w-14 rounded px-1 text-center text-sm font-bold text-gray-800 underline decoration-dotted underline-offset-2 hover:text-orange-600"
-                              title="Tap to type an exact amount"
-                            >
-                              {formatQty(item.quantity, item)}
-                            </button>
-                          ) : (
-                            <span className="w-6 text-center text-sm font-bold text-gray-800">
-                              {item.quantity}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            data-pos-qty-plus
-                            onClick={() =>
-                              updateQty(
-                                item.id,
-                                roundQty(item.quantity + stepOf(item)),
-                              )
-                            }
-                            className="w-6 h-6 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center"
-                          >
-                            <Plus className="w-3 h-3 text-gray-600" />
-                          </button>
-                          <button
-                            onClick={() => removeFromCart(item.id)}
-                            className="ml-1 text-red-300 hover:text-red-500"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                      </div>
-                      {!item.isReload && !staffDiscountHidden && (
-                        <div className="flex items-center gap-1.5 pl-0.5">
-                          <Tag className="w-3 h-3 text-gray-400 shrink-0" />
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={
-                              item.lineDiscountValue
-                                ? item.lineDiscountValue
-                                : ""
-                            }
-                            onChange={(e) =>
-                              updateLineDiscount(
-                                item.id,
-                                item.lineDiscountType || "FIXED",
-                                e.target.value,
-                              )
-                            }
-                            placeholder="0"
-                            className="w-16 rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-800"
-                          />
-                          <select
-                            value={item.lineDiscountType || "FIXED"}
-                            onChange={(e) =>
-                              updateLineDiscount(
-                                item.id,
-                                e.target.value as LineDiscountType,
-                                item.lineDiscountValue
-                                  ? String(item.lineDiscountValue)
-                                  : "",
-                              )
-                            }
-                            className="rounded-md border border-gray-200 px-1 py-0.5 text-[11px] bg-white text-gray-600"
-                          >
-                            <option value="FIXED">LKR</option>
-                            <option value="PERCENTAGE">%</option>
-                          </select>
-                          {itemDisc > 0 && (
-                            <span className="text-[11px] font-medium text-green-600">
-                              −{formatCurrency(itemDisc)}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {isWarrantyCartLine(item) && (
-                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                          {item.issueWarranty === false ? (
-                            <>
-                              <span className="inline-flex items-center gap-0.5 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
-                                no warranty
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setLineWarranty(item.id, true)}
-                                className="text-[10px] font-medium text-emerald-700 underline underline-offset-2"
-                              >
-                                add warranty
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <WarrantyMonthsPicker
-                                months={item.warrantyMonths}
-                                defaultMonths={item.defaultWarrantyMonths}
-                                onChange={(m) => setLineWarrantyMonths(item.id, m)}
-                              />
-                              <span className="text-[10px] text-emerald-700">
-                                warranty card will be issued
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setLineWarranty(item.id, false)}
-                                className="text-[10px] font-medium text-gray-500 underline underline-offset-2"
-                              >
-                                skip
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                      {(isWarrantyIssuingLine(item) || item.trackSerials) && (
-                        <input
-                          value={item.serialNumber || ""}
-                          onChange={(e) =>
-                            updateSerialNumber(item.id, e.target.value)
-                          }
-                          placeholder={
-                            item.trackSerials && Number(item.quantity) > 1
-                              ? `${item.quantity} serials, comma separated`
-                              : "IMEI / serial required"
-                          }
-                          className="w-full rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-mono text-gray-800"
-                        />
-                      )}
-                      {!item.isFreeItem &&
-                        (() => {
-                          const offer = activeFreeOffers.find(
-                            (o) => o.triggerProductId === item.productId,
-                          );
-                          if (!offer) return null;
-                          const paid = cart
-                            .filter(
-                              (l) =>
-                                !l.isFreeItem &&
-                                l.productId === offer.triggerProductId,
-                            )
-                            .reduce((s, l) => s + Number(l.quantity), 0);
-                          const ent = computeFreeEntitlement(
-                            paid,
-                            Number(offer.buyQuantity),
-                            Number(offer.freeQuantity),
-                          );
-                          if (ent <= 0) return null;
-                          const freeSel = cart
-                            .filter(
-                              (l) =>
-                                l.isFreeItem && l.freeOfferId === offer.id,
-                            )
-                            .reduce((s, l) => s + Number(l.quantity), 0);
-                          if (
-                            freeSel >= ent ||
-                            skippedFreeOfferIds.has(offer.id)
-                          ) {
-                            return null;
-                          }
-                          return (
-                            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 space-y-1.5">
-                              <p className="text-[10px] text-amber-900">
-                                <span className="font-semibold">
-                                  This product has a free offer.
-                                </span>{" "}
-                                Select free products, or skip if you don&apos;t
-                                want them.
-                              </p>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => skipFreeOffer(offer.id)}
-                                  className="flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-[10px] font-medium text-gray-700"
-                                >
-                                  Skip
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openFreePickerForOffer(offer, ent)
-                                  }
-                                  className="flex-1 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white"
-                                >
-                                  Select free products
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                    </li>
-                    );
-                  })}
+                <ul className={isCheckoutLayout
+                  ? "max-lg:divide-y max-lg:divide-gray-50 lg:grid lg:grid-cols-3 lg:gap-2 lg:p-3"
+                  : "divide-y divide-gray-50"}
+                >
+                  {/* Newest line first (cart state stays in scan order for receipts). */}
+                  {[...cart].reverse().map((item, displayIdx) => renderCartLine(item, displayIdx))}
                 </ul>
               )}
             </div>
 
             {/* Cart totals + proceed */}
-            <div className="border-t border-gray-100 p-4 space-y-3">
+            <div className={`border-t border-gray-100 p-4 space-y-3 ${isCheckoutLayout ? "lg:py-2.5 lg:space-y-2" : ""}`}>
               {recentSales.length > 0 && (
+                hideRecentSales ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHideRecentSales(false);
+                      persistHideRecentSales(false);
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-200 bg-gray-50 px-2 py-1.5 text-[11px] font-semibold text-gray-500 hover:text-orange-800 hover:border-brand-orange/30"
+                    title="Show recent sales"
+                  >
+                    <Eye className="w-3 h-3" />
+                    Show recent sales
+                  </button>
+                ) : (
                 <div className="rounded-lg border border-gray-100 bg-gray-50 px-2 py-1.5">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[11px] font-semibold text-gray-500">
                       Recent sales
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowRecentSales(true)}
-                      className="text-[11px] font-semibold text-[#1e3a8a] hover:underline"
-                    >
-                      See all
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHideRecentSales(true);
+                          persistHideRecentSales(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-400 hover:text-gray-700"
+                        title="Hide recent sales"
+                      >
+                        <EyeOff className="w-3 h-3" />
+                        Hide
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAllOrders}
+                        className="text-[11px] font-semibold text-orange-800 hover:underline"
+                      >
+                        See all
+                      </button>
+                    </div>
                   </div>
                   <ul className="space-y-0.5">
-                    {recentSales.slice(0, 4).map((sale) => (
+                    {recentSales.slice(0, 10).map((sale) => (
                       <li
                         key={sale.id}
                         className="flex items-center justify-between gap-2 text-[11px] text-gray-700"
@@ -4834,7 +6096,7 @@ const QuickPOSPage: React.FC = () => {
                           title="Reprint"
                           disabled={reprintingSaleId === sale.id}
                           onClick={() => void reprintRecentSale(sale)}
-                          className="shrink-0 text-gray-400 hover:text-[#1e3a8a] disabled:opacity-40"
+                          className="shrink-0 text-gray-400 hover:text-orange-800 disabled:opacity-40"
                         >
                           {reprintingSaleId === sale.id ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -4842,10 +6104,27 @@ const QuickPOSPage: React.FC = () => {
                             <Printer className="w-3 h-3" />
                           )}
                         </button>
+                        {/* Hidden when the organization turned sale cancel off in POS Settings */}
+                        {posSettings.saleCancelEnabled && (
+                        <button
+                          type="button"
+                          title="Cancel sale"
+                          disabled={cancellingSaleId === sale.id}
+                          onClick={() => openCancelRecentSale(sale)}
+                          className="shrink-0 text-gray-400 hover:text-red-600 disabled:opacity-40"
+                        >
+                          {cancellingSaleId === sale.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Ban className="w-3 h-3" />
+                          )}
+                        </button>
+                        )}
                       </li>
                     ))}
                   </ul>
                 </div>
+                )
               )}
               {lineDiscountTotal > 0 && (
                 <div className="flex justify-between text-xs text-green-600">
@@ -4853,17 +6132,44 @@ const QuickPOSPage: React.FC = () => {
                   <span>− {formatCurrency(lineDiscountTotal)}</span>
                 </div>
               )}
+              {!editingSaleId && saleStaffOptions.length > 0 && (
+                <label className="flex items-center gap-2 text-xs text-gray-600">
+                  <User className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span className="shrink-0 font-medium">Sale by</span>
+                  <select
+                    value={saleAssigneeId}
+                    onChange={(e) => setSaleAssigneeId(e.target.value)}
+                    className={`flex-1 min-w-0 rounded-md border px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-brand-orange/30 ${
+                      saleAssigneeId && saleAssigneeId !== user?.id
+                        ? "border-amber-300 bg-amber-50 text-amber-900 font-semibold"
+                        : "border-gray-200 bg-white"
+                    }`}
+                  >
+                    <option value="">
+                      {user?.name ? `${user.name} (me)` : "Me"}
+                    </option>
+                    {saleStaffOptions
+                      .filter((s) => s.id !== user?.id)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               <div className="flex justify-between text-sm font-semibold text-gray-800">
                 <span>Total</span>
-                <span className="text-[#1e3a8a]">
+                <span className="text-orange-800">
                   {formatCurrency(subtotal)}
                 </span>
               </div>
               <button
                 type="button"
+                data-testid="quick-pos-checkout"
                 onClick={goToCustomer}
                 disabled={cart.length === 0 || isProcessing}
-                className="w-full py-3 rounded-xl bg-[#1e3a8a] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-[#1e40af] transition-colors"
+                className="w-full py-3 rounded-xl bg-brand-orange text-primary-foreground text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-brand-orange-dark transition-colors"
               >
                 Checkout <ChevronRight className="w-4 h-4" />
               </button>
@@ -4900,6 +6206,8 @@ const QuickPOSPage: React.FC = () => {
                 <div className="relative">
                   <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
                   <input
+                    ref={customerSearchInputRef}
+                    data-testid="quick-pos-customer-search"
                     type="text"
                     value={customerSearch}
                     onChange={(e) => {
@@ -4915,7 +6223,7 @@ const QuickPOSPage: React.FC = () => {
                       }
                     }}
                     placeholder="07xxxxxxxx or name…"
-                    className="w-full pl-9 pr-9 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                    className="w-full pl-9 pr-9 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                   />
                   {isSearchingCustomer && (
                     <Loader2 className="absolute right-3 top-2.5 w-4 h-4 animate-spin text-gray-400" />
@@ -4943,27 +6251,33 @@ const QuickPOSPage: React.FC = () => {
                 {showCustomerDropdown && !selectedCustomer && (
                   <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-44 overflow-y-auto">
                     {customerResults.length === 0 && !isSearchingCustomer ? (
-                      <div className="px-4 py-3 text-xs text-gray-500">
-                        No customers found
+                      <div className="flex items-center justify-between gap-3 px-4 py-3">
+                        <span className="text-xs text-gray-500">
+                          No customers found
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCustomerDropdown(false);
+                            setShowAddCustomerModal(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-orange text-primary-foreground text-xs font-semibold hover:bg-brand-orange-dark"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          Add customer
+                        </button>
                       </div>
                     ) : (
                       customerResults.map((c) => (
                         <button
                           key={c.id}
-                          onClick={() => {
-                            setSelectedCustomer(c);
-                            setCustomerSearch(c.phone || c.contactNumber || "");
-                            setCustomerName(c.name || "");
-                            setCustomerPhone(c.phone || c.contactNumber || "");
-                            setCustomerEmail(c.email || "");
-                            setRecipientAddress(c.address || "");
-                            setRecipientCity(c.city || "");
-                            setShowCustomerDropdown(false);
-                          }}
+                          data-testid="quick-pos-customer-result"
+                          data-customer-phone={String(c.phone || c.contactNumber || "")}
+                          onClick={() => selectCustomer(c)}
                           className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 text-left"
                         >
-                          <div className="w-7 h-7 rounded-full bg-[#1e3a8a]/10 flex items-center justify-center shrink-0">
-                            <User className="w-3.5 h-3.5 text-[#1e3a8a]" />
+                          <div className="w-7 h-7 rounded-full bg-brand-orange/10 flex items-center justify-center shrink-0">
+                            <User className="w-3.5 h-3.5 text-orange-800" />
                           </div>
                           <div>
                             <p className="text-xs font-semibold text-gray-800">
@@ -4994,9 +6308,21 @@ const QuickPOSPage: React.FC = () => {
                     <p className="text-[10px] text-green-600">
                       {selectedCustomer.phone || selectedCustomer.contactNumber}
                       {loyaltyAvailable > 0
-                        ? ` · ${loyaltyAvailable} loyalty pts (1 pt = Rs.1)`
+                        ? ` · ${loyaltyAvailable} loyalty pts (1 pt = ${getCurrencyCode()} 1)`
                         : ""}
                     </p>
+                    {selectedCustomer.effectiveLimit != null && (
+                      <p className="text-[10px] text-amber-700 mt-0.5">
+                        Advance limit {getCurrencyCode()}{" "}
+                        {formatMoneyAmount(selectedCustomer.effectiveLimit)}
+                        {" · "}
+                        Outstanding {getCurrencyCode()}{" "}
+                        {formatMoneyAmount(selectedCustomer.outstandingAdvance)}
+                        {" · "}
+                        Remaining {getCurrencyCode()}{" "}
+                        {formatMoneyAmount(selectedCustomer.remainingAdvance)}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
@@ -5013,7 +6339,7 @@ const QuickPOSPage: React.FC = () => {
                       value={loyaltyRedeemInput}
                       onChange={(e) => setLoyaltyRedeemInput(e.target.value)}
                       placeholder="0"
-                      className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                      className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                     />
                     <button
                       type="button"
@@ -5036,6 +6362,7 @@ const QuickPOSPage: React.FC = () => {
               <div className="rounded-xl border border-gray-200 p-3 space-y-3">
                 <button
                   type="button"
+                  data-testid="quick-pos-advance-toggle"
                   onClick={toggleAdvancePayment}
                   className="w-full flex items-center justify-between text-left"
                 >
@@ -5059,6 +6386,11 @@ const QuickPOSPage: React.FC = () => {
                     <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                       Advance payment creates a job. Customer name &amp; phone are
                       required and saved automatically.
+                      {selectedCustomer?.effectiveLimit != null
+                        ? ` This customer can take up to ${getCurrencyCode()} ${formatMoneyAmount(Number(
+                            selectedCustomer.remainingAdvance ?? 0,
+                          ))} more in outstanding advances.`
+                        : ""}
                     </p>
 
                     <div>
@@ -5069,7 +6401,7 @@ const QuickPOSPage: React.FC = () => {
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="Customer name"
-                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                       />
                     </div>
                     <div>
@@ -5080,7 +6412,7 @@ const QuickPOSPage: React.FC = () => {
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="07xxxxxxxx"
-                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                       />
                     </div>
 
@@ -5178,35 +6510,12 @@ const QuickPOSPage: React.FC = () => {
               <div className="rounded-xl border border-gray-200 p-3 space-y-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    setCourierEnabled((value) => {
-                      const next = !value;
-                      if (next) {
-                        setShippingCharge(0);
-                        setInsuranceCharge(0);
-                        setAdditionalCharges(0);
-                        setCourierWeight(1);
-                        setCourierTrackingNumber("");
-                        setPaymentMethod("COD");
-                        setCashReceived("");
-                        setIsAdvancePayment(false);
-                        setAdvanceDueDate("");
-                        setPartialAmountInput("");
-                        setSplitRows([]);
-                      } else {
-                        setShippingCharge(0);
-                        setInsuranceCharge(0);
-                        setAdditionalCharges(0);
-                        setCourierWeight(1);
-                        setCourierTrackingNumber("");
-                      }
-                      return next;
-                    });
-                  }}
+                  title="Courier delivery   Shift+V"
+                  onClick={toggleCourierDelivery}
                   className="w-full flex items-center justify-between text-left"
                 >
                   <span className="flex items-center gap-2 text-sm font-semibold text-gray-800">
-                    <Truck className="w-4 h-4 text-[#1e3a8a]" />
+                    <Truck className="w-4 h-4 text-orange-800" />
                     Courier Delivery
                   </span>
                   <span
@@ -5229,7 +6538,7 @@ const QuickPOSPage: React.FC = () => {
                       <select
                         value={selectedCourierId}
                         onChange={(e) => setSelectedCourierId(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30 bg-white"
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30 bg-white"
                       >
                         <option value="">Select courier…</option>
                         {courierServices
@@ -5276,7 +6585,7 @@ const QuickPOSPage: React.FC = () => {
                                 }
                               }}
                               placeholder="Scan or enter e.g. CCP14760959"
-                              className="flex-1 px-3 py-2 text-sm font-mono border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                              className="flex-1 px-3 py-2 text-sm font-mono border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                               autoComplete="off"
                             />
                             <button
@@ -5285,7 +6594,7 @@ const QuickPOSPage: React.FC = () => {
                                 setShowCourierTrackingScanner(true)
                               }
                               title="Open camera scanner"
-                              className="px-3 py-2 bg-[#1e3a8a] text-white rounded-lg hover:bg-[#1e40af] transition-colors shrink-0"
+                              className="px-3 py-2 bg-brand-orange text-primary-foreground rounded-lg hover:bg-brand-orange-dark transition-colors shrink-0"
                             >
                               <ScanLine className="w-4 h-4" />
                             </button>
@@ -5308,7 +6617,7 @@ const QuickPOSPage: React.FC = () => {
                               type="text"
                               value={customerName}
                               onChange={(e) => setCustomerName(e.target.value)}
-                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                             />
                           </div>
                           <div>
@@ -5319,7 +6628,7 @@ const QuickPOSPage: React.FC = () => {
                               type="tel"
                               value={customerPhone}
                               onChange={(e) => setCustomerPhone(e.target.value)}
-                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                             />
                           </div>
                         </div>
@@ -5332,7 +6641,7 @@ const QuickPOSPage: React.FC = () => {
                             value={recipientAddress}
                             onChange={(e) => setRecipientAddress(e.target.value)}
                             rows={2}
-                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30 resize-none"
+                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30 resize-none"
                           />
                         </div>
 
@@ -5345,7 +6654,7 @@ const QuickPOSPage: React.FC = () => {
                               type="text"
                               value={recipientCity}
                               onChange={(e) => setRecipientCity(e.target.value)}
-                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                             />
                           </div>
                           <div>
@@ -5358,7 +6667,7 @@ const QuickPOSPage: React.FC = () => {
                               onChange={(e) =>
                                 setRecipientPostalCode(e.target.value)
                               }
-                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                             />
                           </div>
                         </div>
@@ -5380,7 +6689,7 @@ const QuickPOSPage: React.FC = () => {
                               Math.max(0.1, parseFloat(e.target.value) || 1),
                             )
                           }
-                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                         />
                       </div>
                       <div>
@@ -5399,7 +6708,7 @@ const QuickPOSPage: React.FC = () => {
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-xs font-medium text-gray-600 mb-1">
-                          Shipping (Rs.)
+                          Shipping ({getCurrencyCode()})
                         </label>
                         <input
                           type="number"
@@ -5409,12 +6718,12 @@ const QuickPOSPage: React.FC = () => {
                           onChange={(e) =>
                             setShippingCharge(parseFloat(e.target.value) || 0)
                           }
-                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-gray-600 mb-1">
-                          Insurance (Rs.)
+                          Insurance ({getCurrencyCode()})
                         </label>
                         <input
                           type="number"
@@ -5424,14 +6733,14 @@ const QuickPOSPage: React.FC = () => {
                           onChange={(e) =>
                             setInsuranceCharge(parseFloat(e.target.value) || 0)
                           }
-                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                         />
                       </div>
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-gray-600 mb-1">
-                        Additional charges (Rs.)
+                        Additional charges ({getCurrencyCode()})
                       </label>
                       <input
                         type="number"
@@ -5441,7 +6750,7 @@ const QuickPOSPage: React.FC = () => {
                         onChange={(e) =>
                           setAdditionalCharges(parseFloat(e.target.value) || 0)
                         }
-                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                       />
                     </div>
 
@@ -5482,8 +6791,9 @@ const QuickPOSPage: React.FC = () => {
 
             <div className="border-t border-gray-100 p-4 space-y-2">
               <button
+                data-testid="quick-pos-skip-customer"
                 onClick={goToPayment}
-                className="w-full py-3 rounded-xl bg-[#1e3a8a] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#1e40af] transition-colors"
+                className="w-full py-3 rounded-xl bg-brand-orange text-primary-foreground text-sm font-bold flex items-center justify-center gap-2 hover:bg-brand-orange-dark transition-colors"
               >
                 {courierEnabled
                   ? "Continue to Payment"
@@ -5541,11 +6851,30 @@ const QuickPOSPage: React.FC = () => {
                     <span>- {formatCurrency(lineDiscountTotal)}</span>
                   </div>
                 )}
-                {billDiscount > 0 && (
-                  <div className="flex justify-between text-green-600">
-                    <span>Bill discount</span>
-                    <span>- {formatCurrency(billDiscount)}</span>
-                  </div>
+                {multipleDiscountsEnabled && multiDiscountMath && multiDiscountMath.amount1 > 0 ? (
+                  <>
+                    <div className="flex justify-between text-green-600">
+                      <span>
+                        Disc. 1 ({formatDiscountPercentLabel(multiDiscountMath.percent1)}%)
+                      </span>
+                      <span>- {formatCurrency(multiDiscountMath.amount1)}</span>
+                    </div>
+                    {multiDiscountMath.amount2 > 0 && (
+                      <div className="flex justify-between text-green-600">
+                        <span>
+                          Disc. 2 ({formatDiscountPercentLabel(multiDiscountMath.percent2)}%)
+                        </span>
+                        <span>- {formatCurrency(multiDiscountMath.amount2)}</span>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  billDiscount > 0 && (
+                    <div className="flex justify-between text-green-600">
+                      <span>Bill discount</span>
+                      <span>- {formatCurrency(billDiscount)}</span>
+                    </div>
+                  )
                 )}
                 {loyaltyRedeem > 0 && (
                   <div className="flex justify-between text-green-600">
@@ -5567,8 +6896,8 @@ const QuickPOSPage: React.FC = () => {
                 )}
                 <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-200">
                   <span>{courierEnabled && paymentMethod === "COD" ? "Total COD" : "Total"}</span>
-                  <span className="text-[#1e3a8a] text-sm">
-                    {formatCurrency(total)}
+                  <span className="text-orange-800 text-sm">
+                    {formatCurrency(total)}{taxQuote && taxQuote.tax > 0 && <span className="ml-2 text-xs font-normal">({posTax.mode === 'INCLUSIVE' ? 'includes' : 'adds'} tax {formatCurrency(taxQuote.tax)})</span>}
                   </span>
                 </div>
               </div>
@@ -5599,30 +6928,84 @@ const QuickPOSPage: React.FC = () => {
 
               {/* Discount */}
               {!staffDiscountHidden ? (
-              <div>
-                <label className="flex items-center gap-1 text-xs font-medium text-gray-600 mb-1.5">
+              <div className="space-y-2">
+                <label className="flex items-center gap-1 text-xs font-medium text-gray-600">
                   <Tag className="w-3 h-3" /> Discount (optional)
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    value={discountAmount}
-                    onChange={(e) => setDiscountAmount(e.target.value)}
-                    placeholder="0"
-                    className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
-                  />
-                  <select
-                    value={discountType}
-                    onChange={(e) =>
-                      setDiscountType(e.target.value as "FIXED" | "PERCENTAGE")
-                    }
-                    className="px-2 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
-                  >
-                    <option value="FIXED">LKR</option>
-                    <option value="PERCENTAGE">%</option>
-                  </select>
-                </div>
+                {multipleDiscountsEnabled ? (
+                  <>
+                    <div className="flex gap-2 items-center">
+                      <span className="text-xs text-gray-500 w-16 shrink-0">Disc. 1</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        value={discountAmount}
+                        onChange={(e) => setDiscountAmount(e.target.value)}
+                        placeholder="0"
+                        className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                      />
+                      <span className="text-xs text-gray-500 w-6">%</span>
+                    </div>
+                    <div className="flex gap-2 items-center">
+                      <span className="text-xs text-gray-500 w-16 shrink-0">Disc. 2</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        value={discountPercent2}
+                        onChange={(e) => setDiscountPercent2(e.target.value)}
+                        placeholder="0"
+                        className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                      />
+                      <span className="text-xs text-gray-500 w-6">%</span>
+                    </div>
+                    {multiDiscountMath && multiDiscountMath.discountLkr > 0 && (
+                      <div className="text-xs text-green-700 space-y-0.5">
+                        {multiDiscountMath.amount1 > 0 && (
+                          <p>
+                            Disc. 1 ({formatDiscountPercentLabel(multiDiscountMath.percent1)}%):{" "}
+                            -{formatCurrency(multiDiscountMath.amount1)}
+                          </p>
+                        )}
+                        {multiDiscountMath.amount2 > 0 && (
+                          <p>
+                            Disc. 2 ({formatDiscountPercentLabel(multiDiscountMath.percent2)}%):{" "}
+                            -{formatCurrency(multiDiscountMath.amount2)}
+                          </p>
+                        )}
+                        <p className="font-medium text-gray-700">
+                          After discounts: {formatCurrency(multiDiscountMath.afterSecond)}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      data-testid="quick-pos-discount-amount"
+                      type="number"
+                      min="0"
+                      value={discountAmount}
+                      onChange={(e) => setDiscountAmount(e.target.value)}
+                      placeholder="0"
+                      className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                    />
+                    <select
+                      data-testid="quick-pos-discount-type"
+                      value={discountType}
+                      onChange={(e) =>
+                        setDiscountType(e.target.value as "FIXED" | "PERCENTAGE")
+                      }
+                      className="px-2 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                    >
+                      <option value="FIXED">{getCurrencyCode()}</option>
+                      <option value="PERCENTAGE">%</option>
+                    </select>
+                  </div>
+                )}
               </div>
               ) : orgDefaultDiscountValue > 0 ? (
                 <div className="rounded-lg bg-amber-50 border border-amber-100 px-3 py-2 text-xs text-amber-800">
@@ -5636,7 +7019,7 @@ const QuickPOSPage: React.FC = () => {
               {selectedCustomer && loyaltyAvailable > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1.5">
-                    Redeem loyalty ({loyaltyAvailable} pts, 1 pt = Rs.1)
+                    Redeem loyalty ({loyaltyAvailable} pts, 1 pt = {getCurrencyCode()} 1)
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -5646,7 +7029,7 @@ const QuickPOSPage: React.FC = () => {
                       value={loyaltyRedeemInput}
                       onChange={(e) => setLoyaltyRedeemInput(e.target.value)}
                       placeholder="0"
-                      className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                      className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                     />
                     <button
                       type="button"
@@ -5656,6 +7039,25 @@ const QuickPOSPage: React.FC = () => {
                       All
                     </button>
                   </div>
+                </div>
+              )}
+
+              {allowBackdatedSales && !editingSaleId && !courierEnabled && (
+                <div>
+                  <label htmlFor="quick-pos-sale-date" className="text-xs font-medium text-gray-600 mb-1.5 block">
+                    Sale date (optional)
+                  </label>
+                  <input
+                    id="quick-pos-sale-date"
+                    type="date"
+                    value={saleDate || todayColombo()}
+                    max={todayColombo()}
+                    onChange={(e) => setSaleDate(e.target.value)}
+                    className="px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Past dates apply to the sale and reports. Stock and payments are processed normally.
+                  </p>
                 </div>
               )}
 
@@ -5709,6 +7111,7 @@ const QuickPOSPage: React.FC = () => {
                   ].map(({ val, label, Icon }) => (
                     <button
                       key={val}
+                      data-testid={`quick-pos-pay-${String(label).toLowerCase().replace(/\s+/g, '-')}`}
                       onClick={() => {
                         setPaymentMethod(val);
                         setPartialAmountInput("");
@@ -5722,7 +7125,7 @@ const QuickPOSPage: React.FC = () => {
                       }}
                       className={`flex flex-col items-center gap-1 py-3 rounded-xl border text-xs font-semibold transition-colors ${
                         paymentMethod === val
-                          ? "bg-[#1e3a8a] text-white border-[#1e3a8a]"
+                          ? "bg-brand-orange text-primary-foreground border-brand-orange"
                           : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
                       }`}
                     >
@@ -5731,16 +7134,24 @@ const QuickPOSPage: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                {paymentMethod === 'BANK_TRANSFER' && !isSplitTender && customBankMethods.length > 0 && <label className="mt-2 grid gap-1 text-xs font-semibold text-gray-700">
+                  Bank account / payment method
+                  <select className="rounded-lg border border-gray-200 bg-white p-2" value={accountingMethod} onChange={(event) => setAccountingMethod(event.target.value)}>
+                    <option value="">Default bank mapping</option>
+                    {customBankMethods.map((method) => <option key={method.code} value={method.code}>{method.name}</option>)}
+                  </select>
+                </label>}
                 {canSplitPay && (
                   <div className="mt-2">
                     <button
                       type="button"
+                      data-testid="quick-pos-split-tender"
                       onClick={() =>
                         isSplitTender ? setSplitRows([]) : enableSplitTender()
                       }
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
                         isSplitTender
-                          ? "bg-[#1e3a8a] text-white border-[#1e3a8a]"
+                          ? "bg-brand-orange text-primary-foreground border-brand-orange"
                           : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
                       }`}
                     >
@@ -5759,10 +7170,12 @@ const QuickPOSPage: React.FC = () => {
                   {splitRows.map((row) => (
                     <div key={row.id} className="flex items-center gap-2">
                       <select
+                        data-testid="quick-pos-split-method"
                         value={row.method}
                         onChange={(e) =>
                           updateSplitRow(row.id, {
                             method: e.target.value as SplitPayMethod,
+                            accountingMethod: undefined,
                           })
                         }
                         className="w-28 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
@@ -5773,7 +7186,11 @@ const QuickPOSPage: React.FC = () => {
                           </option>
                         ))}
                       </select>
+                      {row.method === 'BANK_TRANSFER' && customBankMethods.length > 0 && <select aria-label="Split payment bank method" className="max-w-36 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs" value={row.accountingMethod || ''} onChange={(event) => updateSplitRow(row.id, { accountingMethod: event.target.value || undefined })}>
+                        <option value="">Default bank</option>{customBankMethods.map((method) => <option key={method.code} value={method.code}>{method.name}</option>)}
+                      </select>}
                       <input
+                        data-testid="quick-pos-split-amount"
                         type="number"
                         min="0"
                         step="0.01"
@@ -5794,7 +7211,7 @@ const QuickPOSPage: React.FC = () => {
                               ).toFixed(2),
                             })
                           }
-                          className="text-[11px] font-semibold text-[#1e3a8a] shrink-0"
+                          className="text-[11px] font-semibold text-orange-800 shrink-0"
                         >
                           Fill
                         </button>
@@ -5812,7 +7229,7 @@ const QuickPOSPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={addSplitRow}
-                      className="text-xs font-semibold text-[#1e3a8a] inline-flex items-center gap-1"
+                      className="text-xs font-semibold text-orange-800 inline-flex items-center gap-1"
                     >
                       <Plus className="w-3 h-3" /> Add payment
                     </button>
@@ -5872,7 +7289,7 @@ const QuickPOSPage: React.FC = () => {
               {paymentMethod === "CASH" && !isSplitTender && (
                 <div className="space-y-3">
                   {/* Advance is decided on the customer step (it makes the sale a
-                      job). A normal cash sale can't be switched to advance here  
+                      job). A normal cash sale can't be switched to advance here
                       it must be paid in full. */}
                   {isAdvancePayment && (
                     <div className="w-full flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
@@ -5894,13 +7311,14 @@ const QuickPOSPage: React.FC = () => {
                           </span>
                         </label>
                         <input
+                          data-testid="quick-pos-advance-amount"
                           type="number"
                           min="0"
                           step="0.01"
                           value={partialAmountInput}
                           onChange={(e) => setPartialAmountInput(e.target.value)}
                           placeholder="0.00"
-                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                         />
                       </div>
                       <div>
@@ -5908,10 +7326,11 @@ const QuickPOSPage: React.FC = () => {
                           Balance Due Date <span className="text-red-500">*</span>
                         </label>
                         <input
+                          data-testid="quick-pos-advance-due-date"
                           type="date"
                           value={advanceDueDate}
                           onChange={(e) => setAdvanceDueDate(e.target.value)}
-                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                         />
                       </div>
                       {isPartialPayment && (
@@ -5931,12 +7350,13 @@ const QuickPOSPage: React.FC = () => {
                         </span>
                       </label>
                       <input
+                        data-testid="quick-pos-cash-received"
                         type="number"
                         min={total}
                         value={cashReceived}
                         onChange={(e) => setCashReceived(e.target.value)}
                         placeholder={total.toString()}
-                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                       />
                       {cashReceived && parseFloat(cashReceived) >= total && (
                         <p className="text-xs text-green-600 mt-1 font-medium">
@@ -5972,7 +7392,7 @@ const QuickPOSPage: React.FC = () => {
                       value={partialAmountInput}
                       onChange={(e) => setPartialAmountInput(e.target.value)}
                       placeholder={total.toFixed(2)}
-                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                     />
                     {isPartialPayment && (
                       <div className="mt-1.5 flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
@@ -6013,7 +7433,7 @@ const QuickPOSPage: React.FC = () => {
                     value={partialAmountInput}
                     onChange={(e) => setPartialAmountInput(e.target.value)}
                     placeholder="0.00"
-                    className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                    className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                   />
                   {isPartialPayment && (
                     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
@@ -6035,13 +7455,14 @@ const QuickPOSPage: React.FC = () => {
                   onChange={(e) => setNotes(e.target.value)}
                   rows={2}
                   placeholder="Add a note…"
-                  className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30 resize-none"
+                  className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/30 resize-none"
                 />
               </div>
             </div>
 
             <div className="border-t border-gray-100 p-4 space-y-2">
               <button
+                data-testid="quick-pos-complete-sale"
                 onClick={() => void handleProcessSale()}
                 disabled={
                   isProcessing ||
@@ -6160,7 +7581,10 @@ const QuickPOSPage: React.FC = () => {
                   <h2 className="text-lg font-bold text-gray-900">
                     Sale Complete!
                   </h2>
-                  <p className="text-sm text-gray-500 mt-1">
+                  <p
+                    data-testid="quick-pos-sale-number"
+                    className="text-sm text-gray-500 mt-1"
+                  >
                     Sale #{saleResult.saleNumber}
                   </p>
                 </div>
@@ -6182,7 +7606,7 @@ const QuickPOSPage: React.FC = () => {
                       ? "Total Due"
                       : "Total"}
                   </span>
-                  <span className="text-[#1e3a8a] text-sm">
+                  <span className="text-orange-800 text-sm">
                     {formatCurrency(total)}
                   </span>
                 </div>
@@ -6270,7 +7694,7 @@ const QuickPOSPage: React.FC = () => {
                   </button>
                   <button
                     onClick={() => handlePrint("a4")}
-                    className="flex-1 py-2.5 rounded-xl bg-[#1e3a8a] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#1e40af] transition-colors shadow-sm"
+                    className="flex-1 py-2.5 rounded-xl bg-brand-orange text-primary-foreground text-sm font-semibold flex items-center justify-center gap-2 hover:bg-brand-orange-dark transition-colors shadow-sm"
                     title="Print long A4 invoice"
                   >
                     <Printer className="w-4 h-4" /> Long (A4)
@@ -6294,13 +7718,37 @@ const QuickPOSPage: React.FC = () => {
                     <Send className="w-4 h-4" /> Send Bill Link
                   </button>
                 )}
+                {!saleResult.isCourier && posSettings.saleCancelEnabled && (
+                  <button
+                    type="button"
+                    disabled={cancellingSaleId === saleResult.saleId}
+                    onClick={() =>
+                      openCancelRecentSale({
+                        id: saleResult.saleId,
+                        saleNumber: saleResult.saleNumber,
+                        totalAmount: 0,
+                        paymentMethod: "",
+                        createdAt: new Date().toISOString(),
+                      })
+                    }
+                    className="w-full py-2.5 rounded-xl border border-red-200 text-sm font-medium text-red-600 flex items-center justify-center gap-2 hover:bg-red-50 transition-colors disabled:opacity-40"
+                  >
+                    {cancellingSaleId === saleResult.saleId ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Ban className="w-4 h-4" />
+                    )}
+                    Cancel this sale
+                  </button>
+                )}
               </div>
             </div>
 
             <div className="border-t border-gray-100 p-4">
               <button
+                data-testid="quick-pos-new-sale"
                 onClick={clearCart}
-                className="w-full py-3 rounded-xl bg-[#1e3a8a] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#1e40af] transition-colors"
+                className="w-full py-3 rounded-xl bg-brand-orange text-primary-foreground text-sm font-bold flex items-center justify-center gap-2 hover:bg-brand-orange-dark transition-colors"
               >
                 <RotateCcw className="w-4 h-4" /> New Sale
               </button>
@@ -6354,8 +7802,40 @@ const QuickPOSPage: React.FC = () => {
         offerName={freePickerOffer?.name || "Free offer"}
         entitlement={freePickerEntitlement}
         rows={freePickerRows}
+        stockStatus={freePickerStock === "error" ? "error" : freePickerStock ? "ready" : "loading"}
         onApply={applyFreePicker}
       />
+
+      {showVariantFilter && (
+        <VariantFilterModal
+          groups={variantGroups}
+          loading={loadingVariantGroups}
+          value={variantFilters}
+          onApply={(next) => {
+            setVariantFilters(next);
+            setShowVariantFilter(false);
+          }}
+          onClose={() => setShowVariantFilter(false)}
+        />
+      )}
+
+      {showAddCustomerModal && (
+        <AddCustomerModal
+          isOpen
+          onClose={() => setShowAddCustomerModal(false)}
+          onSubmit={handleAddCustomerSubmit}
+          initialPhone={
+            /^[\d\s+()-]+$/.test(customerSearch.trim())
+              ? customerSearch.trim()
+              : undefined
+          }
+          initialName={
+            /^[\d\s+()-]+$/.test(customerSearch.trim())
+              ? undefined
+              : customerSearch.trim()
+          }
+        />
+      )}
 
       {/* Bill Share Modal */}
       {saleResult && (
@@ -6391,12 +7871,21 @@ const QuickPOSPage: React.FC = () => {
         }}
       />
 
+      {usedProductsLine && createPortal(<div className="relative z-[120]"><UsedProductsModal key={usedProductsLine.id}
+        productId={usedProductsLine.productId} productName={usedProductsLine.name} quantity={usedProductsLine.quantity}
+        required={usedProductsLine.requiresUsedProducts === true} value={usedProductsLine.usedProducts || []}
+        locationId={user?.locationId || user?.branchId || selectedLocationId || ''}
+        onClose={() => setUsedProductsLineId(null)} onSave={rows => {
+          setCart(prev => prev.map(item => item.id === usedProductsLine.id ? { ...item, usedProducts: rows } : item));
+          setUsedProductsLineId(null);
+        }} /></div>, document.body)}
       <PosExchangeDrawer
         open={showPosExchange}
         locationId={posLocationId}
         userId={user?.id}
         replacementItems={cart.map((item) => ({
           productId: item.productId,
+          usedProducts: (item.usedProducts || []).map(({ productId, quantityPerUnit }) => ({ productId, quantityPerUnit })),
           name: item.name,
           quantity: item.quantity,
           unitPrice: Number(item.price),
@@ -6418,10 +7907,124 @@ const QuickPOSPage: React.FC = () => {
         }}
       />
 
+      {showHoldNoteModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+        >
+          <div
+            className="w-full max-w-sm rounded-xl bg-white border border-gray-200 p-5 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                <Pause className="w-4 h-4 text-amber-600" />
+                Hold cart
+              </h2>
+              <button
+                type="button"
+                disabled={holdingCart}
+                onClick={() => setShowHoldNoteModal(false)}
+                className="text-gray-400 hover:text-gray-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 mb-3">
+              Park this cart so you can ring another sale. Resume anytime from
+              Parked (Shift+P). No stock or sale number is used until you pay.
+            </p>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Note (customer name or phone)
+            </label>
+            <input
+              autoFocus
+              type="text"
+              value={holdNoteDraft}
+              onChange={(e) => setHoldNoteDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void confirmHoldCart();
+                }
+              }}
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-amber-400"
+              placeholder="Optional note"
+              maxLength={160}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={holdingCart}
+                onClick={() => setShowHoldNoteModal(false)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-md text-gray-600 hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={holdingCart}
+                onClick={() => void confirmHoldCart()}
+                className="px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {holdingCart ? "Holding…" : "Hold cart"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCartExpanded && cart.length > 0 && createPortal(
+        <div
+          className="fixed inset-0 z-[105] flex items-center justify-center bg-black/40 p-2 sm:p-4"
+          onClick={() => setShowCartExpanded(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Cart items"
+            className="flex h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900">
+                <ShoppingCart className="h-4 w-4 text-gray-500" />
+                Cart items ({cart.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCartExpanded(false)}
+                className="text-gray-400 hover:text-gray-700"
+                title="Close (Esc)"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
+              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {[...cart].reverse().map((item, displayIdx) => renderCartLine(item, displayIdx, true))}
+              </ul>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-gray-200 bg-white px-4 py-3">
+              <p className="text-sm text-gray-600">
+                Subtotal{" "}
+                <span className="font-bold text-gray-900">{formatCurrency(subtotal)}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowCartExpanded(false)}
+                className="rounded-md bg-brand-orange px-4 py-1.5 text-sm font-semibold text-primary-foreground"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
       {showHeldCarts && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setShowHeldCarts(false)}
         >
           <div
             className="w-full max-w-lg rounded-xl bg-white border border-gray-200 p-5 max-h-[80vh] overflow-y-auto"
@@ -6440,7 +8043,11 @@ const QuickPOSPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {heldCarts.length === 0 ? (
+            {!posLocationId ? (
+              <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                Select a branch/location first to load parked carts.
+              </p>
+            ) : heldCarts.length === 0 ? (
               <p className="text-sm text-gray-500">No parked carts for this location.</p>
             ) : (
               <ul className="divide-y divide-gray-100">
@@ -6464,7 +8071,7 @@ const QuickPOSPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void resumeHeldCart(row.id)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded-md bg-[#1e3a8a] text-white"
+                        className="px-2.5 py-1 text-xs font-semibold rounded-md bg-brand-orange text-primary-foreground"
                       >
                         Resume
                       </button>
@@ -6560,7 +8167,6 @@ const QuickPOSPage: React.FC = () => {
       {showQuotations && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setShowQuotations(false)}
         >
           <div
             className="w-full max-w-lg rounded-xl bg-white border border-gray-200 p-5 max-h-[80vh] overflow-y-auto"
@@ -6606,7 +8212,7 @@ const QuickPOSPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void resumeQuote(row.id)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded-md bg-[#1e3a8a] text-white"
+                        className="px-2.5 py-1 text-xs font-semibold rounded-md bg-brand-orange text-primary-foreground"
                       >
                         Load
                       </button>
@@ -6632,7 +8238,6 @@ const QuickPOSPage: React.FC = () => {
       {showRecentSales && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setShowRecentSales(false)}
         >
           <div
             className="w-full max-w-lg rounded-xl bg-white border border-gray-200 p-5 max-h-[80vh] overflow-y-auto"
@@ -6651,6 +8256,7 @@ const QuickPOSPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <button type="button" onClick={openAllOrders} className="mb-3 text-sm font-semibold text-orange-700 hover:underline">See all orders</button>
             {recentSales.length === 0 ? (
               <p className="text-sm text-gray-500 py-6 text-center">
                 No completed sales for this location yet.
@@ -6677,7 +8283,7 @@ const QuickPOSPage: React.FC = () => {
                           : ""}
                       </p>
                     </div>
-                    <span className="text-sm font-bold text-[#1e3a8a] shrink-0">
+                    <span className="text-sm font-bold text-orange-800 shrink-0">
                       {formatCurrency(sale.totalAmount)}
                     </span>
                     <button
@@ -6706,6 +8312,21 @@ const QuickPOSPage: React.FC = () => {
                       )}
                       Reprint
                     </button>
+                    {posSettings.saleCancelEnabled && (
+                    <button
+                      type="button"
+                      disabled={cancellingSaleId === sale.id}
+                      onClick={() => openCancelRecentSale(sale)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 disabled:opacity-40"
+                    >
+                      {cancellingSaleId === sale.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Ban className="w-3 h-3" />
+                      )}
+                      Cancel
+                    </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -6714,10 +8335,26 @@ const QuickPOSPage: React.FC = () => {
         </div>
       )}
 
+      <CancelSaleModal
+        isOpen={cancelModalOpen}
+        onClose={() => {
+          setCancelModalOpen(false);
+          setSaleToCancel(null);
+        }}
+        sale={
+          saleToCancel
+            ? ({
+                id: saleToCancel.id,
+                invoiceNumber: saleToCancel.saleNumber,
+              } as Sale)
+            : null
+        }
+        onConfirm={handleCancelSaleConfirm}
+      />
+
       {showRegister && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setShowRegister(false)}
         >
           <div
             className="w-full max-w-md rounded-xl bg-white border border-gray-200 p-5 max-h-[90vh] overflow-y-auto"
@@ -6738,7 +8375,7 @@ const QuickPOSPage: React.FC = () => {
             </div>
             {registerBusy && !dayBalance ? (
               <div className="py-8 flex justify-center">
-                <Loader2 className="w-6 h-6 animate-spin text-[#1e3a8a]" />
+                <Loader2 className="w-6 h-6 animate-spin text-orange-800" />
               </div>
             ) : (
               <div className="space-y-2 text-sm">
@@ -6755,63 +8392,79 @@ const QuickPOSPage: React.FC = () => {
                 <div className="flex justify-between">
                   <span className="text-gray-500">Opening cash</span>
                   <span>
-                    {formatCurrency(
-                      dayBalance?.cashFlow.openingBalance ??
-                        activeDrawerRecord?.openingBalance ??
-                        0,
-                    )}
+                    {canViewCashBalance
+                      ? formatCurrency(
+                          dayBalance?.cashFlow.openingBalance ??
+                            activeDrawerRecord?.openingBalance ??
+                            0,
+                        )
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Cash sales</span>
                   <span>
-                    {formatCurrency(dayBalance?.paymentBreakdown.cash ?? 0)}
+                    {canViewCashBalance
+                      ? formatCurrency(dayBalance?.paymentBreakdown.cash ?? 0)
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Card</span>
                   <span>
-                    {formatCurrency(dayBalance?.paymentBreakdown.card ?? 0)}
+                    {canViewCashBalance
+                      ? formatCurrency(dayBalance?.paymentBreakdown.card ?? 0)
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Bank</span>
                   <span>
-                    {formatCurrency(
-                      dayBalance?.paymentBreakdown.bankTransfer ?? 0,
-                    )}
+                    {canViewCashBalance
+                      ? formatCurrency(
+                          dayBalance?.paymentBreakdown.bankTransfer ?? 0,
+                        )
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Cash refunds</span>
                   <span>
-                    {formatCurrency(dayBalance?.cashFlow.cashRefunds ?? 0)}
+                    {canViewCashBalance
+                      ? formatCurrency(dayBalance?.cashFlow.cashRefunds ?? 0)
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Petty cash out</span>
                   <span>
-                    {formatCurrency(dayBalance?.cashFlow.pettyCashOut ?? 0)}
+                    {canViewCashBalance
+                      ? formatCurrency(dayBalance?.cashFlow.pettyCashOut ?? 0)
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between font-semibold pt-1 border-t border-gray-100">
                   <span>Expected cash</span>
                   <span>
-                    {formatCurrency(
-                      dayBalance?.cashFlow.totalExpectedCash ??
-                        activeDrawerRecord?.expectedClosingBalance ??
-                        0,
-                    )}
+                    {canViewCashBalance
+                      ? formatCurrency(
+                          dayBalance?.cashFlow.totalExpectedCash ??
+                            activeDrawerRecord?.expectedClosingBalance ??
+                            0,
+                        )
+                      : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Today POS sales</span>
                   <span>
-                    {dayBalance?.todaySales.totalPOSSalesCount ?? 0} ·{" "}
-                    {formatCurrency(dayBalance?.todaySales.totalPOSRevenue ?? 0)}
+                    {dayBalance?.todaySales.totalPOSSalesCount ?? 0}
+                    {canViewCashBalance
+                      ? ` · ${formatCurrency(dayBalance?.todaySales.totalPOSRevenue ?? 0)}`
+                      : ""}
                   </span>
                 </div>
-                {daySummary && (
+                {daySummary && canViewCashBalance && (
                   <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-2.5 space-y-1 text-xs">
                     <div className="flex justify-between font-semibold text-emerald-900">
                       <span>Today profit</span>
@@ -6864,6 +8517,9 @@ const QuickPOSPage: React.FC = () => {
                     placeholder="Note (optional)"
                     className="w-full px-2 py-1.5 text-xs border border-gray-200 rounded-lg"
                   />
+                  <label className="grid gap-1 text-xs">Paid using<select className="rounded-lg border border-gray-200 p-1.5" value={pettyMethod} onChange={(event) => setPettyMethod(event.target.value)}>
+                    <option value="CASH">Cash drawer</option><option value="BANK_TRANSFER">Default bank transfer</option>{customBankMethods.map((method) => <option key={method.code} value={method.code}>{method.name}</option>)}
+                  </select></label>
                   <button
                     type="button"
                     disabled={savingPetty}
@@ -6922,10 +8578,9 @@ const QuickPOSPage: React.FC = () => {
       {showCloseRegister && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setShowCloseRegister(false)}
         >
           <div
-            className="w-full max-w-sm rounded-xl bg-white border border-gray-200 p-5"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white border border-gray-200 p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-sm font-bold text-gray-900 mb-3">
@@ -6942,6 +8597,23 @@ const QuickPOSPage: React.FC = () => {
               onChange={(e) => setClosingCash(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg mb-3"
             />
+            <div className="mb-3">
+              <DenominationCounter
+                enabled={useClosingDenominations}
+                onEnabledChange={(enabled) => {
+                  setUseClosingDenominations(enabled);
+                  if (enabled) {
+                    setClosingCash(String(sumDenominations(closingDenominations)));
+                  }
+                }}
+                counts={closingDenominations}
+                onCountsChange={(counts) => {
+                  setClosingDenominations(counts);
+                  setClosingCash(String(sumDenominations(counts)));
+                }}
+                label="Count closing cash by denomination (optional)"
+              />
+            </div>
             <label className="text-xs font-medium text-gray-600 mb-1.5 block">
               Notes (optional)
             </label>
@@ -6975,17 +8647,22 @@ const QuickPOSPage: React.FC = () => {
       {showShortcutHelp && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setShowShortcutHelp(false)}
         >
           <div
-            className="w-full max-w-md rounded-xl bg-white border border-gray-200 p-5"
+            className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-xl bg-white border border-gray-200 p-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                <Keyboard className="w-4 h-4" />
-                Quick POS shortcuts
-              </h2>
+            <div className="flex items-center justify-between mb-3 sticky top-0 bg-white z-10 pb-2 border-b border-gray-100">
+              <div>
+                <h2 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                  <Keyboard className="w-4 h-4" />
+                  Quick POS  full shortcut list
+                </h2>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {QUICK_POS_SHORTCUT_SECTIONS.reduce((n, s) => n + s.rows.length, 0)}{" "}
+                  shortcuts · scroll for payment &amp; filters
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowShortcutHelp(false)}
@@ -6994,59 +8671,32 @@ const QuickPOSPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <ul className="text-sm text-gray-700 space-y-2">
-              <li className="flex justify-between gap-4">
-                <span>Express cash (walk-in)</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+E</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Focus product search</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">F4</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Last line quantity +</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">F2</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Clear cart</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+C</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Hold / park cart</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+H</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>POS return</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+R</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Retail / wholesale prices</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+W</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Exchange</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+X</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Cash register</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">Shift+G</kbd>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Save / load quote</span>
-                <span className="text-xs text-gray-500">Quote button</span>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>Split tender</span>
-                <span className="text-xs text-gray-500">Checkout</span>
-              </li>
-              <li className="flex justify-between gap-4">
-                <span>This help</span>
-                <kbd className="text-xs font-semibold bg-gray-100 px-1.5 py-0.5 rounded">?</kbd>
-              </li>
-            </ul>
-            <p className="text-xs text-gray-400 mt-3">
-              Advance payments and BNPL use Checkout. Enter is reserved
-              for the barcode scanner.
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-3">
+              {QUICK_POS_SHORTCUT_SECTIONS.map((section) => (
+                <div key={section.title} className="rounded-lg border border-gray-100 bg-gray-50/50 p-3">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wide text-orange-800 mb-2">
+                    {section.title}
+                  </h3>
+                  <ul className="text-sm text-gray-700 space-y-1.5">
+                    {section.rows.map((row) => (
+                      <li
+                        key={`${section.title}-${row.action}`}
+                        className="flex justify-between gap-3 items-baseline"
+                      >
+                        <span className="min-w-0 leading-snug">{row.action}</span>
+                        <kbd className="shrink-0 text-[11px] font-semibold bg-white border border-gray-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                          {row.keys}
+                        </kbd>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-gray-400 mt-4 border-t border-gray-100 pt-3">
+              Enter alone is reserved for the barcode scanner. Use Shift+Enter or
+              F9/F10 to advance checkout. Express cash/card only works for walk-in
+              carts (not courier, advance, or mid-wizard).
             </p>
           </div>
         </div>

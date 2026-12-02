@@ -1,10 +1,10 @@
 import { useCallback } from 'react';
 import useFetch from './useFetch';
 import { LocationType } from '../types/location.types';
-import type { 
- 
-  CreateLocationDTO, 
-  UpdateLocationDTO, 
+import type {
+
+  CreateLocationDTO,
+  UpdateLocationDTO,
   LocationFilters
 } from '../types/location.types';
 
@@ -57,6 +57,11 @@ export const useLocation = () => {
     });
   }, [fetchData]);
 
+  /** All pages for courier pickup: BRANCH + STORE + OUTLET + dropshipper pages (excludes warehouses). */
+  const getCourierPickupPages = useCallback(async () => {
+    return await getAllLocations({ limit: 500, isActive: true });
+  }, [getAllLocations]);
+
   // Get stores only
   const getStores = useCallback(async () => {
     return await fetchData({
@@ -94,6 +99,31 @@ export const useLocation = () => {
   }, [fetchData]);
 
   // Create location (warehouse, branch, store, or outlet)
+  /**
+   * Upload a branch's own receipt logo (multipart, field name "logo").
+   * Bills for this branch then print it instead of the organization's.
+   */
+  const uploadLocationLogo = useCallback(async (id: string, file: File) => {
+    const body = new FormData();
+    body.append('logo', file);
+    return fetchData({
+      endpoint: `/locations/${id}/logo`,
+      method: 'POST',
+      contentType: 'multipart/form-data',
+      data: body,
+      successMessage: 'Branch logo updated',
+    });
+  }, [fetchData]);
+
+  /** Clear the branch logo   bills go back to the organization's. */
+  const removeLocationLogo = useCallback(async (id: string) => {
+    return fetchData({
+      endpoint: `/locations/${id}/logo`,
+      method: 'DELETE',
+      successMessage: 'Branch logo removed',
+    });
+  }, [fetchData]);
+
   const createLocation = useCallback(async (data: CreateLocationDTO) => {
     const locationTypeLabel = data.locationType.toLowerCase();
     return await fetchData({
@@ -183,11 +213,14 @@ export const useLocation = () => {
     getLocationsByType,
     getWarehouses,
     getBranches,
+    getCourierPickupPages,
     getStores,
     getOutlets,
     getMainWarehouse,
     getLocationById,
     createLocation,
+    uploadLocationLogo,
+    removeLocationLogo,
     updateLocation,
     deleteLocation,
     getLocationUsers,
@@ -195,14 +228,14 @@ export const useLocation = () => {
     getLocationStats,
     assignUserToLocation,
     unassignUserFromLocation,
-    
+
     // Backward compatibility (old branch methods)
     getAllBranches,
     getBranchById,
     createBranch,
     updateBranch,
     deleteBranch,
-    
+
     // State
     loading,
     error,

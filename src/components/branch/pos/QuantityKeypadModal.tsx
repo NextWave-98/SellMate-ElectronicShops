@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { useEffect, useMemo, useState } from 'react';
 import {
   formatQty,
@@ -88,9 +90,6 @@ export default function QuantityKeypadModal({
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 px-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
         <div className="mb-1 flex items-start justify-between gap-3">
@@ -151,7 +150,7 @@ export default function QuantityKeypadModal({
           <div className="mt-1 text-sm text-gray-500">
             {formatQty(quantity, product)} &middot;{' '}
             <span className="font-semibold text-gray-800">
-              Rs. {lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              {getCurrencyCode()} {formatMoneyAmount(lineTotal)}
             </span>
           </div>
         </div>

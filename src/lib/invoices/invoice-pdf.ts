@@ -1,3 +1,4 @@
+import { formatMoneyAmount } from '@/utils/currency';
 import { jsPDF } from 'jspdf'
 import { calcInvoiceTotals, buildTotalsPdfLines } from './invoice-totals'
 import type { InvoiceDocument } from './types'
@@ -82,6 +83,7 @@ export async function generateInvoicePdf(inv: InvoiceDocument) {
     discount: inv.discount,
     taxRate: inv.taxRate,
     taxIncluded: inv.taxIncluded,
+    taxMode: inv.taxMode,
     depositPaid: inv.depositPaid,
   })
 
@@ -185,7 +187,7 @@ export async function generateInvoicePdf(inv: InvoiceDocument) {
     inv.scopeSections.forEach((s, i) => {
       if (s.heading) {
         const hasPrice = s.price !== null && s.price !== undefined && !Number.isNaN(Number(s.price))
-        const headingText = hasPrice ? `${s.heading} - ${Number(s.price).toFixed(2)}` : s.heading
+        const headingText = hasPrice ? `${s.heading} - ${formatMoneyAmount(Number(s.price))}` : s.heading
         const hLines = doc.splitTextToSize(headingText, contentW) as string[]
         hLines.forEach((hl, idx) =>
           scopeLines.push({
@@ -286,8 +288,8 @@ export async function generateInvoicePdf(inv: InvoiceDocument) {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(cDk)
       doc.text(dLines, cx[0] + 1, currentY + 5)
       doc.text(String(qty), crx[0] - 1, currentY + 5, { align: 'right' })
-      doc.text(rate.toFixed(2), crx[1] - 1, currentY + 5, { align: 'right' })
-      doc.text(item.monthly ? 'Monthly' : amt.toFixed(2), crx[2] - 1, currentY + 5, { align: 'right' })
+      doc.text(formatMoneyAmount(rate), crx[1] - 1, currentY + 5, { align: 'right' })
+      doc.text(item.monthly ? 'Monthly' : formatMoneyAmount(amt), crx[2] - 1, currentY + 5, { align: 'right' })
       doc.setDrawColor('#E0E0E0'); doc.setLineWidth(0.3)
       doc.line(lm, currentY + rh, W - rm, currentY + rh)
       currentY += rh
@@ -312,6 +314,7 @@ export async function generateInvoicePdf(inv: InvoiceDocument) {
 
   const tLines = buildTotalsPdfLines(totals, {
     taxIncluded: inv.taxIncluded,
+    taxMode: inv.taxMode,
     taxRate: inv.taxRate,
     taxLabel: inv.taxLabel,
   })
@@ -334,7 +337,7 @@ export async function generateInvoicePdf(inv: InvoiceDocument) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(cLGy)
   doc.text('BALANCE DUE', tlx, balY)
   doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(cDk)
-  doc.text(`${currency} ${(inv.depositPaid > 0 ? balance : total).toFixed(2)}`, W - rm, balY, { align: 'right' })
+  doc.text(`${currency} ${formatMoneyAmount(inv.depositPaid > 0 ? balance : total)}`, W - rm, balY, { align: 'right' })
 
   // ── PAYMENT SECTION
   const bank = inv.bankDetails
@@ -393,7 +396,7 @@ export async function generateInvoicePdf(inv: InvoiceDocument) {
     if (payY + 12 > pageBottom) payY = addNewPage()
     const amtDue = inv.depositPaid > 0 ? balance : total
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0, 112, 186)
-    doc.textWithLink(`Pay ${currency} ${amtDue.toFixed(2)} via PayPal   Click Here`, W / 2, payY, { url: pl.paypalUrl, align: 'center' })
+    doc.textWithLink(`Pay ${currency} ${formatMoneyAmount(amtDue)} via PayPal   Click Here`, W / 2, payY, { url: pl.paypalUrl, align: 'center' })
     payY += 8
   }
 

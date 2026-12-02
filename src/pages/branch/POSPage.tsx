@@ -1,6 +1,7 @@
+import { isComposingOrUnicodeKey } from "../../utils/barcodeKeyboard";
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useInventory } from "../../hooks/useInventory";
 import useSales from "../../hooks/useSales";
@@ -17,7 +18,8 @@ import POSSettingsBlocker from "../../components/branch/pos/POSSettingsBlocker";
 import { usePOSSettings } from "../../hooks/usePOSSettings";
 import { usePrinter } from "../../hooks/usePrinter";
 import { getPrinterConfig } from "../../lib/printerConfig";
-import { Loader2, ScanLine, Monitor } from "lucide-react";
+import { openCashDrawer } from "../../lib/cashDrawerKick";
+import { Loader2, ScanLine, Monitor, Tv2 } from "lucide-react";
 import toast from "react-hot-toast";
 import useBarcode from "../../hooks/useBarcode";
 import type { ScannedProduct } from "../../hooks/useBarcode";
@@ -30,6 +32,10 @@ import {
   createCustomerDisplaySessionId,
   publishCustomerDisplay,
 } from "../../lib/customerDisplaySync";
+import { openCustomerDisplayWindow } from "../../lib/customerDisplayWindow";
+import { renderPoleDisplay } from "../../lib/poleDisplay";
+import { usePoleDisplay } from "../../hooks/usePoleDisplay";
+import PoleDisplayModal from "../../components/branch/pos/PoleDisplayModal";
 
 export interface CartItem {
   id: string;
@@ -137,7 +143,7 @@ const POSPage: React.FC = () => {
     getSettings: getPOSSettings,
   } = usePOSSettings();
   const posSettings = getPOSSettings();
-  const { tryPrintESCPOS, tryOpenDrawer } = usePrinter();
+  const { tryPrintESCPOS } = usePrinter();
   const { businessData, loadBusinessProfile } = useBusinessProfile();
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -168,6 +174,11 @@ const POSPage: React.FC = () => {
   const [drawerChecked, setDrawerChecked] = useState(false);
   const [drawerIsOpen, setDrawerIsOpen] = useState(false);
   const [showCashDrawer, setShowCashDrawer] = useState(false);
+  // Read once per location change, not on every render of the POS screen.
+  const drawerPrinterConf = useMemo(
+    () => getPrinterConfig(user?.locationId || user?.branchId || ""),
+    [user?.locationId, user?.branchId],
+  );
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const customerDisplaySessionRef = useRef<string | null>(null);
   const customerDisplayWindowRef = useRef<Window | null>(null);
@@ -179,6 +190,7 @@ const POSPage: React.FC = () => {
 
   const customerDisplayEnabled =
     businessData?.posCustomerDisplayEnabled ?? false;
+  const poleDisplay = usePoleDisplay();
 
   const playScanSuccessBeep = useCallback(() => {
     try {
@@ -408,6 +420,47 @@ const POSPage: React.FC = () => {
   }, [loadBusinessProfile]);
 
   const syncCustomerDisplay = useCallback(() => {
+    const status =
+      customerDisplayStatus === "success"
+        ? "success"
+        : customerDisplayStatus === "payment" || isPaymentModalOpen
+          ? "payment"
+          : cartItems.length === 0
+            ? "idle"
+            : "cart";
+
+    const lastItem = (() => {
+      const lastId = lastDisplayItemIdRef.current;
+      const match = lastId
+        ? cartItems.find((item) => item.id === lastId)
+        : undefined;
+      const item = match ?? cartItems[cartItems.length - 1];
+      if (!item) return null;
+      return {
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        price: item.price,
+        lineTotal: item.price * item.quantity,
+      };
+    })();
+
+    // Counter-top serial pole display runs independently of the second-screen
+    // window   it only needs the cable connected.
+    renderPoleDisplay({
+      items: cartItems.map((item) => ({
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        price: item.price,
+        lineTotal: item.price * item.quantity,
+      })),
+      lastItem,
+      total,
+      status,
+      businessName: businessData?.name,
+    });
+
     const sessionId = customerDisplaySessionRef.current;
     if (!sessionId || !customerDisplayEnabled) return;
 
@@ -419,15 +472,6 @@ const POSPage: React.FC = () => {
       return;
     }
 
-    const status =
-      customerDisplayStatus === "success"
-        ? "success"
-        : customerDisplayStatus === "payment" || isPaymentModalOpen
-          ? "payment"
-          : cartItems.length === 0
-            ? "idle"
-            : "cart";
-
     publishCustomerDisplay({
       sessionId,
       businessName: businessData?.name,
@@ -438,21 +482,7 @@ const POSPage: React.FC = () => {
         price: item.price,
         lineTotal: item.price * item.quantity,
       })),
-      lastItem: (() => {
-        const lastId = lastDisplayItemIdRef.current;
-        const match = lastId
-          ? cartItems.find((item) => item.id === lastId)
-          : undefined;
-        const item = match ?? cartItems[cartItems.length - 1];
-        if (!item) return null;
-        return {
-          id: item.id,
-          name: item.name,
-          quantity: item.quantity,
-          price: item.price,
-          lineTotal: item.price * item.quantity,
-        };
-      })(),
+      lastItem,
       itemCount: cartItems.reduce((sum, item) => sum + item.quantity, 0),
       subtotal: total,
       discount: 0,
@@ -471,7 +501,9 @@ const POSPage: React.FC = () => {
 
   useEffect(() => {
     syncCustomerDisplay();
-  }, [syncCustomerDisplay]);
+    // poleDisplay.connected re-pushes the current cart the moment the
+    // pole display cable comes online, instead of waiting for the next scan.
+  }, [syncCustomerDisplay, poleDisplay.connected]);
 
   const openCustomerDisplay = useCallback(() => {
     if (!customerDisplayEnabled) return;
@@ -485,22 +517,21 @@ const POSPage: React.FC = () => {
 
     const sessionId = createCustomerDisplaySessionId();
     customerDisplaySessionRef.current = sessionId;
-    const popup = window.open(
-      `/pos/customer-display?session=${encodeURIComponent(sessionId)}`,
-      "pos_customer_display",
-      "width=1024,height=768",
-    );
-    if (!popup) {
-      customerDisplaySessionRef.current = null;
-      toast.error("Pop-up blocked. Allow pop-ups to open the customer display.");
-      return;
-    }
-    customerDisplayWindowRef.current = popup;
-    setCustomerDisplayActive(true);
-    syncCustomerDisplay();
-    window.setTimeout(() => {
+    void syncCustomerDisplay();
+    void (async () => {
+      const popup = await openCustomerDisplayWindow(sessionId);
+      if (!popup) {
+        customerDisplaySessionRef.current = null;
+        toast.error("Pop-up blocked. Allow pop-ups to open the customer display.");
+        return;
+      }
+      customerDisplayWindowRef.current = popup;
+      setCustomerDisplayActive(true);
       syncCustomerDisplay();
-    }, 300);
+      window.setTimeout(() => {
+        syncCustomerDisplay();
+      }, 300);
+    })();
   }, [customerDisplayEnabled, syncCustomerDisplay]);
 
   useEffect(() => {
@@ -584,6 +615,11 @@ const POSPage: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       // Let the open scanner modal or select modal handle its own events
       if (showScanner || showBarcodeSelect) return;
+      if (isComposingOrUnicodeKey(e)) {
+        scannerBufferRef.current = "";
+        scannerLastTimeRef.current = 0;
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const now = Date.now();
@@ -840,7 +876,11 @@ const POSPage: React.FC = () => {
         productId: item.productId,
         quantity: item.quantity,
         unitPrice: Number(item.price),
-        costPrice: Number(item.price * 0.7), // Assume 30% margin if not specified
+        // No costPrice is sent. It used to be `price * 0.7`   a hardcoded 30%
+        // margin invented in the browser   and that fabricated number was the
+        // sale's recorded cost. The server is the only thing that knows what
+        // stock cost: it reads the product's own cost price and, under FIFO,
+        // the actual layers the units came out of.
         discount: 0,
         discountType: "FIXED" as const,
         tax: 0,
@@ -853,7 +893,7 @@ const POSPage: React.FC = () => {
         0,
       );
       const discountAmount = orderData.discount || 0;
-      const finalAmount = totalAmount - discountAmount;
+      const finalAmount = orderData.expectedTotal ?? totalAmount - discountAmount;
 
       const payments = [
         {
@@ -869,6 +909,7 @@ const POSPage: React.FC = () => {
             | "PAYZY"
             | "COD",
           amount: orderData.paidAmount ?? finalAmount,
+          accountingMethod: orderData.accountingMethod,
           reference: orderData.reference || `POS-${Date.now()}`,
         },
       ];
@@ -892,7 +933,8 @@ const POSPage: React.FC = () => {
         payments,
         type: "DIRECT_SALE",
         discount: discountAmount,
-        discountType: orderData.discountType,
+        discountType: "FIXED",
+        taxMode: orderData.taxMode, taxRate: orderData.taxRate, expectedTotal: orderData.expectedTotal,
         notes: `POS Sale - ${orderData.customer.name}`,
         ...(orderData.advanceDueDate
           ? { advanceDueDate: orderData.advanceDueDate }
@@ -966,12 +1008,14 @@ const POSPage: React.FC = () => {
             );
           }
           if (qzPrinted && printerConf.autoOpenDrawer) {
-            await tryOpenDrawer(printerConf.printerName);
+            // Shared helper: honours drawerConnection (printer RJ11 vs PC COM
+            // port) and de-dupes against any other kick fired for this sale.
+            await openCashDrawer({ printerConf });
           }
         }
         if (!qzPrinted) {
           // Use the branch/org configured format – printerConf.paperWidth is for ESC/POS only
-          const fallbackFormat: 'a4' | '80mm' | '58mm' = posSettings.defaultFormat ?? '58mm';
+          const fallbackFormat: 'a4' | 'a3' | '80mm' | '58mm' = posSettings.defaultFormat ?? '58mm';
           const cashAmt = orderData.paymentMethod === 'CASH' ? (orderData.payment?.cashReceived ?? 0) : 0;
           await silentPrintInvoice(saleId, {
             format: fallbackFormat,
@@ -1052,7 +1096,7 @@ const POSPage: React.FC = () => {
       const locationId = user?.locationId || user?.branchId;
       const printerConf = locationId ? getPrinterConfig(locationId) : null;
       const ackFormat: "a4" | "80mm" | "58mm" =
-        printerConf?.paperWidth ?? posSettings.defaultFormat ?? "a4";
+        printerConf?.paperWidth ?? (posSettings.defaultFormat === "a3" ? "a4" : posSettings.defaultFormat) ?? "a4";
 
       downloadAcknowledgement(apiResponseData.saleId, ackFormat).catch(() => {
         toast.error(
@@ -1105,7 +1149,7 @@ const POSPage: React.FC = () => {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center bg-white/30 backdrop-blur-sm p-8 rounded-lg shadow-md border border-white/20">
-          <Loader2 className="w-12 h-12 animate-spin text-[#1e3a8a] mx-auto mb-4" />
+          <Loader2 className="w-12 h-12 animate-spin text-brand-orange mx-auto mb-4" />
           <p className="text-gray-900 font-semibold mb-1">Loading POS System</p>
           <p className="text-gray-600 text-sm">Fetching branch inventory...</p>
         </div>
@@ -1115,6 +1159,7 @@ const POSPage: React.FC = () => {
 
   return (
     <div className="space-y-6 mx-2 pb-8">
+      <PoleDisplayModal open={poleDisplay.setupOpen} onClose={poleDisplay.closeSetup} />
       {/* Main POS Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Product Selection Area - 2 columns */}
@@ -1134,6 +1179,25 @@ const POSPage: React.FC = () => {
               >
                 <Monitor className="w-4 h-4" />
                 {customerDisplayActive ? "Display on" : "Customer display"}
+              </button>
+            )}
+            {poleDisplay.supported && (
+              <button
+                type="button"
+                onClick={poleDisplay.openSetup}
+                title={
+                  poleDisplay.connected
+                    ? "Pole display connected   click to change settings"
+                    : "Set up the counter pole display (serial/COM)"
+                }
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm border ${
+                  poleDisplay.connected
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 border-transparent"
+                }`}
+              >
+                <Tv2 className="w-4 h-4" />
+                {poleDisplay.connected ? "Pole display on" : "Pole display"}
               </button>
             )}
             <button
@@ -1225,6 +1289,7 @@ const POSPage: React.FC = () => {
       <CashDrawerOpenOverlay
         visible={showCashDrawer}
         onDone={() => setShowCashDrawer(false)}
+        printerConf={drawerPrinterConf}
       />
     </div>
   );

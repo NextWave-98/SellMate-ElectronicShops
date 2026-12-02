@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import useFetch from '../../../hooks/useFetch';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -29,41 +30,39 @@ interface CreateCredentialModalProps {
   businessId: string;
 }
 
+const emptyForm = {
+  provider: '',
+  channel: '',
+  strategy: 'BUSINESS_MANAGED',
+  monthlyQuota: '',
+  costPerUnit: '',
+  username: '',
+  apiKey: '',
+  apiToken: '',
+  senderID: '',
+  apiUrl: '',
+  accountSid: '',
+  authToken: '',
+  fromNumber: '',
+  fromEmail: '',
+  fromName: '',
+  host: '',
+  port: '',
+  password: '',
+  accessToken: '',
+  phoneNumberId: '',
+  businessAccountId: '',
+  dialog360ApiKey: '',
+  dialog360ClientId: '',
+};
+
 const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
   businessId,
 }) => {
-  const [formData, setFormData] = useState({
-    provider: '',
-    channel: '',
-    strategy: 'PLATFORM_MANAGED',
-    monthlyQuota: '',
-    costPerUnit: '',
-    // Credentials fields
-    username: '',
-    apiKey: '',
-    apiToken: '',
-    senderID: '',
-    apiUrl: '',
-    accountSid: '',
-    authToken: '',
-    fromNumber: '',
-    fromEmail: '',
-    fromName: '',
-    host: '',
-    port: '',
-    password: '',
-    // Meta WhatsApp
-    accessToken: '',
-    phoneNumberId: '',
-    businessAccountId: '',
-    // 360Dialog WhatsApp
-    dialog360ApiKey: '',
-    dialog360ClientId: '',
-  });
-
+  const [formData, setFormData] = useState(emptyForm);
   const [testResult, setTestResult] = useState<{ isValid: boolean; message: string } | null>(null);
 
   const { fetchData: createCredential, loading } = useFetch();
@@ -76,6 +75,60 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
     PUSH: [],
   };
 
+  useEffect(() => {
+    if (isOpen) {
+      setFormData(emptyForm);
+      setTestResult(null);
+    }
+  }, [isOpen]);
+
+  const updateField = (patch: Partial<typeof emptyForm>) => {
+    setFormData((prev) => ({ ...prev, ...patch }));
+  };
+
+  const validateBusinessCredentials = (): string | null => {
+    if (formData.strategy !== 'BUSINESS_MANAGED') return null;
+    if (!formData.channel || !formData.provider) {
+      return 'Please select a channel and provider';
+    }
+
+    if (formData.channel === 'SMS') {
+      if (formData.provider === 'SMS_SENDLK') {
+        if (!formData.apiToken || !formData.senderID) return 'API Token and Sender ID are required';
+      } else if (formData.provider.includes('TWILIO')) {
+        if (!formData.accountSid || !formData.authToken || !formData.fromNumber) {
+          return 'Account SID, Auth Token, and From Number are required';
+        }
+      } else if (!formData.username || !formData.apiKey || !formData.senderID) {
+        return 'Username, API Key, and Sender ID are required';
+      }
+    } else if (formData.channel === 'EMAIL') {
+      if (formData.provider === 'EMAIL_SMTP') {
+        if (!formData.host || !formData.port || !formData.username || !formData.password || !formData.fromEmail) {
+          return 'SMTP host, port, username, password, and from email are required';
+        }
+      } else if (!formData.apiKey || !formData.fromEmail) {
+        return 'API Key and From Email are required';
+      }
+    } else if (formData.channel === 'WHATSAPP') {
+      if (formData.provider === 'WHATSAPP_META') {
+        if (!formData.accessToken || !formData.phoneNumberId) {
+          return 'Access Token and Phone Number ID are required';
+        }
+      } else if (formData.provider === 'WHATSAPP_TWILIO') {
+        if (!formData.accountSid || !formData.authToken || !formData.fromNumber) {
+          return 'Account SID, Auth Token, and From Number are required';
+        }
+      } else if (formData.provider === 'WHATSAPP_360DIALOG') {
+        if (!formData.dialog360ApiKey) return '360Dialog API Key is required';
+      }
+    } else if (formData.channel === 'PUSH') {
+      return 'Push notification providers are not available yet';
+    }
+
+    return null;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -84,7 +137,12 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
       return;
     }
 
-    // Build credentials object based on strategy and provider
+    const credentialError = validateBusinessCredentials();
+    if (credentialError) {
+      alert.error(credentialError);
+      return;
+    }
+
     let credentials = null;
     if (formData.strategy === 'BUSINESS_MANAGED') {
       if (formData.channel === 'SMS') {
@@ -162,7 +220,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
     });
 
     if (response?.success) {
-      alert.success('Credential created successfully');
+      alert.success(response.message || 'Credential saved successfully');
       onSuccess();
     }
   };
@@ -180,6 +238,17 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
         return;
       }
       credentials = { apiToken: formData.apiToken, senderID: formData.senderID };
+    } else if (formData.provider === 'SMS_QUICKSEND') {
+      if (!formData.username || !formData.apiKey || !formData.senderID) {
+        alert.error('QuickSend email, API key, and Sender ID are required to test');
+        return;
+      }
+      credentials = {
+        username: formData.username,
+        apiKey: formData.apiKey,
+        senderID: formData.senderID,
+        ...(formData.apiUrl ? { apiUrl: formData.apiUrl } : {}),
+      };
     } else if (formData.provider.includes('TWILIO')) {
       credentials = { accountSid: formData.accountSid, authToken: formData.authToken };
     } else if (formData.provider === 'WHATSAPP_META') {
@@ -219,6 +288,17 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
       );
     }
 
+    if (!formData.channel || !formData.provider) {
+      return (
+        <Alert>
+          <Info className="h-4 w-4" />
+          <AlertDescription>
+            Select a channel and provider to enter your API credentials.
+          </AlertDescription>
+        </Alert>
+      );
+    }
+
     if (formData.channel === 'SMS') {
       if (formData.provider === 'SMS_SENDLK') {
         return (
@@ -229,7 +309,8 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
                 Enter your <strong>Send.lk</strong> API token and Sender ID. You can find these in your{' '}
                 <a href="https://sms.send.lk" target="_blank" rel="noopener noreferrer" className="underline">
                   Send.lk dashboard
-                </a>.
+                </a>
+                .
               </AlertDescription>
             </Alert>
             <div className="space-y-2">
@@ -237,9 +318,10 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="apiToken"
                 type="password"
+                autoComplete="off"
                 value={formData.apiToken}
                 onChange={(e) => {
-                  setFormData({ ...formData, apiToken: e.target.value });
+                  updateField({ apiToken: e.target.value });
                   setTestResult(null);
                 }}
                 placeholder="Your Send.lk Bearer token"
@@ -252,14 +334,13 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
                 id="senderID"
                 value={formData.senderID}
                 onChange={(e) => {
-                  setFormData({ ...formData, senderID: e.target.value });
+                  updateField({ senderID: e.target.value });
                   setTestResult(null);
                 }}
                 placeholder="YourBrand"
                 required
               />
             </div>
-            {/* Test connection */}
             <div className="space-y-2">
               <Button
                 type="button"
@@ -288,7 +369,9 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             </div>
           </>
         );
-      } else if (formData.provider.includes('TWILIO')) {
+      }
+
+      if (formData.provider.includes('TWILIO')) {
         return (
           <>
             <div className="space-y-2">
@@ -296,7 +379,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="accountSid"
                 value={formData.accountSid}
-                onChange={(e) => setFormData({ ...formData, accountSid: e.target.value })}
+                onChange={(e) => updateField({ accountSid: e.target.value })}
                 placeholder="AC..."
                 required
               />
@@ -306,8 +389,9 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="authToken"
                 type="password"
+                autoComplete="off"
                 value={formData.authToken}
-                onChange={(e) => setFormData({ ...formData, authToken: e.target.value })}
+                onChange={(e) => updateField({ authToken: e.target.value })}
                 required
               />
             </div>
@@ -316,58 +400,115 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="fromNumber"
                 value={formData.fromNumber}
-                onChange={(e) => setFormData({ ...formData, fromNumber: e.target.value })}
+                onChange={(e) => updateField({ fromNumber: e.target.value })}
                 placeholder="+94771234567"
                 required
               />
             </div>
           </>
         );
-      } else {
-        return (
-          <>
-            <div className="space-y-2">
-              <Label htmlFor="username">Username/Email *</Label>
-              <Input
-                id="username"
-                value={formData.username}
-                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="apiKey">API Key *</Label>
-              <Input
-                id="apiKey"
-                type="password"
-                value={formData.apiKey}
-                onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="senderID">Sender ID *</Label>
-              <Input
-                id="senderID"
-                value={formData.senderID}
-                onChange={(e) => setFormData({ ...formData, senderID: e.target.value })}
-                placeholder="YourBrand"
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="apiUrl">API URL (Optional)</Label>
-              <Input
-                id="apiUrl"
-                value={formData.apiUrl}
-                onChange={(e) => setFormData({ ...formData, apiUrl: e.target.value })}
-                placeholder="https://api.provider.com"
-              />
-            </div>
-          </>
-        );
       }
-    } else if (formData.channel === 'EMAIL') {
+
+      const isQuickSend = formData.provider === 'SMS_QUICKSEND';
+      return (
+        <>
+          {isQuickSend && (
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertDescription>
+                Enter your <strong>QuickSend.lk</strong> login email, API key, and approved Sender ID from{' '}
+                <a href="https://quicksend.lk/Client/login.php" target="_blank" rel="noopener noreferrer" className="underline">
+                  the QuickSend client portal
+                </a>
+                . Saving again updates the existing credential for this organization.
+              </AlertDescription>
+            </Alert>
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="username">{isQuickSend ? 'QuickSend Email *' : 'Username/Email *'}</Label>
+            <Input
+              id="username"
+              value={formData.username}
+              onChange={(e) => {
+                updateField({ username: e.target.value });
+                setTestResult(null);
+              }}
+              placeholder={isQuickSend ? 'you@business.com' : undefined}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="apiKey">API Key *</Label>
+            <Input
+              id="apiKey"
+              type="password"
+              autoComplete="off"
+              value={formData.apiKey}
+              onChange={(e) => {
+                updateField({ apiKey: e.target.value });
+                setTestResult(null);
+              }}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="senderID">Sender ID *</Label>
+            <Input
+              id="senderID"
+              value={formData.senderID}
+              onChange={(e) => {
+                updateField({ senderID: e.target.value });
+                setTestResult(null);
+              }}
+              placeholder="YourBrand"
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="apiUrl">API URL (Optional)</Label>
+            <Input
+              id="apiUrl"
+              value={formData.apiUrl}
+              onChange={(e) => {
+                updateField({ apiUrl: e.target.value });
+                setTestResult(null);
+              }}
+              placeholder={isQuickSend ? 'https://quicksend.lk/Client/api.php' : 'https://api.provider.com'}
+            />
+          </div>
+          {isQuickSend && (
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleTestConnection}
+                disabled={testing || !formData.username || !formData.apiKey || !formData.senderID}
+                className="w-full"
+              >
+                {testing ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <Wifi className="w-4 h-4 mr-2" />
+                )}
+                Test QuickSend Connection
+              </Button>
+              {testResult && (
+                <Alert variant={testResult.isValid ? 'default' : 'destructive'}>
+                  {testResult.isValid ? (
+                    <CheckCircle className="h-4 w-4" />
+                  ) : (
+                    <XCircle className="h-4 w-4" />
+                  )}
+                  <AlertDescription>{testResult.message}</AlertDescription>
+                </Alert>
+              )}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    if (formData.channel === 'EMAIL') {
       if (formData.provider === 'EMAIL_SMTP') {
         return (
           <>
@@ -376,7 +517,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="host"
                 value={formData.host}
-                onChange={(e) => setFormData({ ...formData, host: e.target.value })}
+                onChange={(e) => updateField({ host: e.target.value })}
                 placeholder="smtp.gmail.com"
                 required
               />
@@ -387,7 +528,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
                 id="port"
                 type="number"
                 value={formData.port}
-                onChange={(e) => setFormData({ ...formData, port: e.target.value })}
+                onChange={(e) => updateField({ port: e.target.value })}
                 placeholder="587"
                 required
               />
@@ -397,7 +538,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="username"
                 value={formData.username}
-                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                onChange={(e) => updateField({ username: e.target.value })}
                 required
               />
             </div>
@@ -406,8 +547,9 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="password"
                 type="password"
+                autoComplete="new-password"
                 value={formData.password}
-                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                onChange={(e) => updateField({ password: e.target.value })}
                 required
               />
             </div>
@@ -417,7 +559,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
                 id="fromEmail"
                 type="email"
                 value={formData.fromEmail}
-                onChange={(e) => setFormData({ ...formData, fromEmail: e.target.value })}
+                onChange={(e) => updateField({ fromEmail: e.target.value })}
                 placeholder="noreply@example.com"
                 required
               />
@@ -427,49 +569,52 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
               <Input
                 id="fromName"
                 value={formData.fromName}
-                onChange={(e) => setFormData({ ...formData, fromName: e.target.value })}
-                placeholder="Your Company"
-              />
-            </div>
-          </>
-        );
-      } else {
-        return (
-          <>
-            <div className="space-y-2">
-              <Label htmlFor="apiKey">API Key *</Label>
-              <Input
-                id="apiKey"
-                type="password"
-                value={formData.apiKey}
-                onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="fromEmail">From Email *</Label>
-              <Input
-                id="fromEmail"
-                type="email"
-                value={formData.fromEmail}
-                onChange={(e) => setFormData({ ...formData, fromEmail: e.target.value })}
-                placeholder="noreply@example.com"
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="fromName">From Name</Label>
-              <Input
-                id="fromName"
-                value={formData.fromName}
-                onChange={(e) => setFormData({ ...formData, fromName: e.target.value })}
+                onChange={(e) => updateField({ fromName: e.target.value })}
                 placeholder="Your Company"
               />
             </div>
           </>
         );
       }
-    } else if (formData.channel === 'WHATSAPP') {
+
+      return (
+        <>
+          <div className="space-y-2">
+            <Label htmlFor="apiKey">API Key *</Label>
+            <Input
+              id="apiKey"
+              type="password"
+              autoComplete="off"
+              value={formData.apiKey}
+              onChange={(e) => updateField({ apiKey: e.target.value })}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="fromEmail">From Email *</Label>
+            <Input
+              id="fromEmail"
+              type="email"
+              value={formData.fromEmail}
+              onChange={(e) => updateField({ fromEmail: e.target.value })}
+              placeholder="noreply@example.com"
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="fromName">From Name</Label>
+            <Input
+              id="fromName"
+              value={formData.fromName}
+              onChange={(e) => updateField({ fromName: e.target.value })}
+              placeholder="Your Company"
+            />
+          </div>
+        </>
+      );
+    }
+
+    if (formData.channel === 'WHATSAPP') {
       return renderWhatsAppCredentialFields();
     }
 
@@ -496,8 +641,12 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="accessToken"
               type="password"
+              autoComplete="off"
               value={formData.accessToken}
-              onChange={(e) => { setFormData({ ...formData, accessToken: e.target.value }); setTestResult(null); }}
+              onChange={(e) => {
+                updateField({ accessToken: e.target.value });
+                setTestResult(null);
+              }}
               placeholder="EAAxxxxxxxxxxxxxxx..."
               required
             />
@@ -507,7 +656,10 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="phoneNumberId"
               value={formData.phoneNumberId}
-              onChange={(e) => { setFormData({ ...formData, phoneNumberId: e.target.value }); setTestResult(null); }}
+              onChange={(e) => {
+                updateField({ phoneNumberId: e.target.value });
+                setTestResult(null);
+              }}
               placeholder="1234567890123456"
               required
             />
@@ -517,7 +669,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="businessAccountId"
               value={formData.businessAccountId}
-              onChange={(e) => setFormData({ ...formData, businessAccountId: e.target.value })}
+              onChange={(e) => updateField({ businessAccountId: e.target.value })}
               placeholder="9876543210987654"
             />
           </div>
@@ -555,7 +707,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="accountSid"
               value={formData.accountSid}
-              onChange={(e) => setFormData({ ...formData, accountSid: e.target.value })}
+              onChange={(e) => updateField({ accountSid: e.target.value })}
               placeholder="AC..."
               required
             />
@@ -565,8 +717,9 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="authToken"
               type="password"
+              autoComplete="off"
               value={formData.authToken}
-              onChange={(e) => setFormData({ ...formData, authToken: e.target.value })}
+              onChange={(e) => updateField({ authToken: e.target.value })}
               required
             />
           </div>
@@ -575,7 +728,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="fromNumber"
               value={formData.fromNumber}
-              onChange={(e) => setFormData({ ...formData, fromNumber: e.target.value })}
+              onChange={(e) => updateField({ fromNumber: e.target.value })}
               placeholder="whatsapp:+14155238886"
               required
             />
@@ -592,8 +745,9 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="dialog360ApiKey"
               type="password"
+              autoComplete="off"
               value={formData.dialog360ApiKey}
-              onChange={(e) => setFormData({ ...formData, dialog360ApiKey: e.target.value })}
+              onChange={(e) => updateField({ dialog360ApiKey: e.target.value })}
               required
             />
           </div>
@@ -602,7 +756,7 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
             <Input
               id="dialog360ClientId"
               value={formData.dialog360ClientId}
-              onChange={(e) => setFormData({ ...formData, dialog360ClientId: e.target.value })}
+              onChange={(e) => updateField({ dialog360ClientId: e.target.value })}
             />
           </div>
         </>
@@ -613,8 +767,8 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh]  ">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-2xl sm:max-w-2xl md:min-w-0">
         <DialogHeader>
           <DialogTitle>Add Communication Credential</DialogTitle>
           <DialogDescription>
@@ -622,95 +776,97 @@ const CreateCredentialModal: React.FC<CreateCredentialModalProps> = ({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="channel">Channel *</Label>
-            <Select
-              value={formData.channel}
-              onValueChange={(value) => {
-                setFormData({ ...formData, channel: value, provider: '' });
-                setTestResult(null);
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select channel" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="SMS">SMS</SelectItem>
-                <SelectItem value="EMAIL">Email</SelectItem>
-                <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
-                <SelectItem value="PUSH">Push Notifications</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {formData.channel && (
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <DialogBody className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label htmlFor="provider">Provider *</Label>
+              <Label htmlFor="channel">Channel *</Label>
               <Select
-                value={formData.provider}
+                value={formData.channel || undefined}
                 onValueChange={(value) => {
-                  setFormData({ ...formData, provider: value });
+                  updateField({ channel: value, provider: '' });
                   setTestResult(null);
                 }}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select provider" />
+                <SelectTrigger id="channel">
+                  <SelectValue placeholder="Select channel" />
                 </SelectTrigger>
-                <SelectContent>
-                  {providers[formData.channel as keyof typeof providers]?.map((provider) => (
-                    <SelectItem key={provider} value={provider}>
-                      {provider.replace(/_/g, ' ')}
-                    </SelectItem>
-                  ))}
+                <SelectContent position="popper">
+                  <SelectItem value="SMS">SMS</SelectItem>
+                  <SelectItem value="EMAIL">Email</SelectItem>
+                  <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                  <SelectItem value="PUSH">Push Notifications</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-          )}
 
-          <div className="space-y-2">
-            <Label htmlFor="strategy">Strategy *</Label>
-            <Select
-              value={formData.strategy}
-              onValueChange={(value) => setFormData({ ...formData, strategy: value })}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="PLATFORM_MANAGED">Platform Managed (Simple)</SelectItem>
-                <SelectItem value="BUSINESS_MANAGED">
-                  Business Managed (BYOC - Bring Your Own Credentials)
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+            {formData.channel && (
+              <div className="space-y-2">
+                <Label htmlFor="provider">Provider *</Label>
+                <Select
+                  value={formData.provider || undefined}
+                  onValueChange={(value) => {
+                    updateField({ provider: value });
+                    setTestResult(null);
+                  }}
+                >
+                  <SelectTrigger id="provider">
+                    <SelectValue placeholder="Select provider" />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    {providers[formData.channel as keyof typeof providers]?.map((provider) => (
+                      <SelectItem key={provider} value={provider}>
+                        {provider.replace(/_/g, ' ')}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
-          {renderCredentialFields()}
-
-          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="monthlyQuota">Monthly Quota</Label>
-              <Input
-                id="monthlyQuota"
-                type="number"
-                value={formData.monthlyQuota}
-                onChange={(e) => setFormData({ ...formData, monthlyQuota: e.target.value })}
-                placeholder="1000 (leave empty for unlimited)"
-              />
+              <Label htmlFor="strategy">Strategy *</Label>
+              <Select
+                value={formData.strategy}
+                onValueChange={(value) => updateField({ strategy: value })}
+              >
+                <SelectTrigger id="strategy">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="BUSINESS_MANAGED">
+                    Business Managed (BYOC - Bring Your Own Credentials)
+                  </SelectItem>
+                  <SelectItem value="PLATFORM_MANAGED">Platform Managed (Simple)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="costPerUnit">Cost Per Unit ($)</Label>
-              <Input
-                id="costPerUnit"
-                type="number"
-                step="0.01"
-                value={formData.costPerUnit}
-                onChange={(e) => setFormData({ ...formData, costPerUnit: e.target.value })}
-                placeholder="0.05"
-              />
+
+            {renderCredentialFields()}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="monthlyQuota">Monthly Quota</Label>
+                <Input
+                  id="monthlyQuota"
+                  type="number"
+                  value={formData.monthlyQuota}
+                  onChange={(e) => updateField({ monthlyQuota: e.target.value })}
+                  placeholder="1000 (leave empty for unlimited)"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="costPerUnit">Cost Per Unit ($)</Label>
+                <Input
+                  id="costPerUnit"
+                  type="number"
+                  step="0.01"
+                  value={formData.costPerUnit}
+                  onChange={(e) => updateField({ costPerUnit: e.target.value })}
+                  placeholder="0.05"
+                />
+              </div>
             </div>
-          </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

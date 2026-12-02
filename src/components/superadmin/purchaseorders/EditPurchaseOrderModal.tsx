@@ -1,4 +1,6 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -8,6 +10,16 @@ import useProduct from '../../../hooks/useProduct';
 import AsyncSearchSelect from '../../common/AsyncSearchSelect';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
+import {
+  decimalsOf,
+  formatQty,
+  parseQtyInput,
+  qtyFieldLabel,
+  stepOf,
+  unitOf,
+  validateQty,
+  type UomProduct,
+} from '../../../utils/qty';
 
 interface EditPurchaseOrderModalProps {
   isOpen: boolean;
@@ -15,6 +27,14 @@ interface EditPurchaseOrderModalProps {
   onSuccess: () => void;
   purchaseOrder: any;
 }
+
+type ProductOption = {
+  id: string;
+  name: string;
+  productCode: string;
+  unitPrice: number;
+  costPrice?: number;
+} & UomProduct;
 
 interface OrderItem {
   id?: string;
@@ -24,6 +44,43 @@ interface OrderItem {
   unitPrice: number;
   discountPercent: number;
   taxPercent: number;
+  sellBy?: UomProduct['sellBy'];
+  unitOfMeasure?: UomProduct['unitOfMeasure'];
+  qtyStep?: number;
+  minSaleQty?: number;
+  qtyDecimals?: number;
+}
+
+function mapPoItemToOrderItem(item: {
+  id?: string;
+  productId: string;
+  product?: {
+    name?: string;
+    sellBy?: string;
+    unitOfMeasure?: string;
+    qtyStep?: number | string;
+    minSaleQty?: number | string;
+    qtyDecimals?: number | string;
+  };
+  quantity: number;
+  unitPrice: number;
+  discountPercent?: number;
+  taxRate?: number;
+}, toNumber: (v: unknown, fallback?: number) => number): OrderItem {
+  return {
+    id: item.id,
+    productId: item.productId,
+    productName: item.product?.name,
+    quantity: toNumber(item.quantity),
+    unitPrice: toNumber(item.unitPrice),
+    discountPercent: toNumber(item.discountPercent),
+    taxPercent: toNumber(item.taxRate),
+    sellBy: item.product?.sellBy as OrderItem['sellBy'],
+    unitOfMeasure: item.product?.unitOfMeasure as OrderItem['unitOfMeasure'],
+    qtyStep: item.product?.qtyStep != null ? toNumber(item.product.qtyStep) : undefined,
+    minSaleQty: item.product?.minSaleQty != null ? toNumber(item.product.minSaleQty) : undefined,
+    qtyDecimals: item.product?.qtyDecimals != null ? toNumber(item.product.qtyDecimals) : undefined,
+  };
 }
 
 const validationSchema = Yup.object({
@@ -44,11 +101,11 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
   const purchaseOrderHook = usePurchaseOrder();
   const supplierHook = useSupplier();
   const productHook = useProduct();
-  
+
   const [loading, setLoading] = useState(false);
   // Supplier & product are picked via server-backed search selects (no 1000-row prefetch)
   const [selectedSupplier, setSelectedSupplier] = useState<{id: string; name: string; supplierCode: string} | null>(null);
-  const [selectedProduct, setSelectedProduct] = useState<{id: string; name: string; productCode: string; unitPrice: number; costPrice?: number} | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
   const [items, setItems] = useState<OrderItem[]>([]);
   const [currentItem, setCurrentItem] = useState<OrderItem>({
     productId: '',
@@ -61,6 +118,14 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
   const toNumber = (value: unknown, fallback = 0) => {
     const num = Number(value);
     return Number.isFinite(num) ? num : fallback;
+  };
+
+  const currentUom: UomProduct = {
+    sellBy: currentItem.sellBy,
+    unitOfMeasure: currentItem.unitOfMeasure,
+    qtyStep: currentItem.qtyStep,
+    minSaleQty: currentItem.minSaleQty,
+    qtyDecimals: currentItem.qtyDecimals,
   };
 
   const formik = useFormik({
@@ -87,7 +152,9 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
         const orderData = {
           id: purchaseOrder.id,
           ...values,
-          orderDate: values.orderDate ? new Date(values.orderDate).toISOString() : undefined,
+          orderDate: values.orderDate !== purchaseOrder.orderDate?.split('T')[0]
+            ? new Date(values.orderDate).toISOString()
+            : undefined,
           expectedDate: values.expectedDate ? new Date(values.expectedDate).toISOString() : undefined,
           shippingCost: Number(values.shippingCost) || 0,
           discountAmount: Number(values.discountAmount) || 0,
@@ -95,9 +162,9 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
         };
 
         const result = await purchaseOrderHook.updatePurchaseOrder(orderData);
-        
+
         if (result?.success === true) {
-      
+
         onSuccess();
         handleClose();}
       } catch (error: unknown) {
@@ -160,18 +227,9 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
               });
 
               if (po.items) {
-                setItems((po.items as unknown[]).map((item: unknown) => {
-                  const typedItem = item as {id: string; productId: string; product?: {name: string}; quantity: number; unitPrice: number; discountPercent?: number; taxPercent?: number};
-                  return {
-                    id: typedItem.id,
-                    productId: typedItem.productId,
-                    productName: typedItem.product?.name,
-                    quantity: toNumber(typedItem.quantity),
-                    unitPrice: toNumber(typedItem.unitPrice),
-                    discountPercent: toNumber(typedItem.discountPercent),
-                    taxPercent: toNumber(typedItem.taxPercent),
-                  };
-                }));
+                setItems((po.items as unknown[]).map((item: unknown) =>
+                  mapPoItemToOrderItem(item as Parameters<typeof mapPoItemToOrderItem>[0], toNumber),
+                ));
               }
             }
           } else {
@@ -206,18 +264,9 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
     });
 
     if (purchaseOrder.items) {
-      setItems(purchaseOrder.items.map((item: unknown) => {
-        const typedItem = item as {id: string; productId: string; product?: {name: string}; quantity: number; unitPrice: number; discountPercent?: number; taxPercent?: number};
-        return {
-          id: typedItem.id,
-          productId: typedItem.productId,
-          productName: typedItem.product?.name,
-          quantity: toNumber(typedItem.quantity),
-          unitPrice: toNumber(typedItem.unitPrice),
-          discountPercent: toNumber(typedItem.discountPercent),
-          taxPercent: toNumber(typedItem.taxPercent),
-        };
-      }));
+      setItems(purchaseOrder.items.map((item: unknown) =>
+        mapPoItemToOrderItem(item as Parameters<typeof mapPoItemToOrderItem>[0], toNumber),
+      ));
     }
   };
 
@@ -255,7 +304,7 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
     onClose();
   };
 
-  const handleProductSelect = (product: {id: string; name: string; productCode: string; unitPrice: number; costPrice?: number} | null) => {
+  const handleProductSelect = (product: ProductOption | null) => {
     setSelectedProduct(product);
     if (product) {
       setCurrentItem({
@@ -263,9 +312,24 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
         productId: product.id,
         productName: product.name,
         unitPrice: toNumber(product.costPrice ?? product.unitPrice, 0),
+        sellBy: product.sellBy,
+        unitOfMeasure: product.unitOfMeasure,
+        qtyStep: product.qtyStep != null ? toNumber(product.qtyStep) : undefined,
+        minSaleQty: product.minSaleQty != null ? toNumber(product.minSaleQty) : undefined,
+        qtyDecimals: product.qtyDecimals != null ? toNumber(product.qtyDecimals) : undefined,
       });
     } else {
-      setCurrentItem({ ...currentItem, productId: '', productName: undefined, unitPrice: 0 });
+      setCurrentItem({
+        ...currentItem,
+        productId: '',
+        productName: undefined,
+        unitPrice: 0,
+        sellBy: undefined,
+        unitOfMeasure: undefined,
+        qtyStep: undefined,
+        minSaleQty: undefined,
+        qtyDecimals: undefined,
+      });
     }
   };
 
@@ -274,8 +338,9 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
       toast.error('Please select a product');
       return;
     }
-    if (currentItem.quantity <= 0) {
-      toast.error('Quantity must be greater than 0');
+    const qtyError = validateQty(currentItem.quantity, currentUom);
+    if (qtyError) {
+      toast.error(qtyError);
       return;
     }
 
@@ -287,25 +352,16 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
           quantity: toNumber(currentItem.quantity),
           unitPrice: toNumber(currentItem.unitPrice),
           discountPercent: toNumber(currentItem.discountPercent),
-          taxPercent: toNumber(currentItem.taxPercent),
+          taxRate: toNumber(currentItem.taxPercent),
         });
-        
+
         // Refresh items
         const response = await purchaseOrderHook.getPurchaseOrderById(purchaseOrder.id);
         if (response?.data && typeof response.data === 'object' && 'items' in response.data) {
           const items = (response.data as {items: unknown[]}).items;
-          setItems(items.map((item: unknown) => {
-            const typedItem = item as {id: string; productId: string; product?: {name: string}; quantity: number; unitPrice: number; discountPercent?: number; taxPercent?: number};
-            return {
-              id: typedItem.id,
-              productId: typedItem.productId,
-              productName: typedItem.product?.name,
-              quantity: toNumber(typedItem.quantity),
-              unitPrice: toNumber(typedItem.unitPrice),
-              discountPercent: toNumber(typedItem.discountPercent),
-              taxPercent: toNumber(typedItem.taxPercent),
-            };
-          }));
+          setItems(items.map((item: unknown) =>
+            mapPoItemToOrderItem(item as Parameters<typeof mapPoItemToOrderItem>[0], toNumber),
+          ));
         }
       }
 
@@ -361,12 +417,12 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
   const canEdit = purchaseOrder.status === 'DRAFT';
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-6xl" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex justify-between items-center">
           <div>
             <h2 className="text-xl font-semibold text-gray-900">Edit Purchase Order</h2>
-            <p className="text-sm text-gray-500">{purchaseOrder.orderNumber}</p>
+            <p className="text-sm text-gray-500">PO Number {purchaseOrder.poNumber}</p>
           </div>
           <button onClick={handleClose} className="text-gray-400 hover:text-gray-600">
             <X className="w-6 h-6" />
@@ -486,13 +542,13 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
           {/* Items */}
           <div className="border-t pt-6">
             <h3 className="text-lg font-semibold mb-4">Order Items</h3>
-            
+
             {canEdit && (
               <div className="bg-gray-50 p-4 rounded-lg mb-4">
                 <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
                   <div className="md:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Product</label>
-                    <AsyncSearchSelect<{id: string; name: string; productCode: string; unitPrice: number; costPrice?: number}>
+                    <AsyncSearchSelect<ProductOption>
                       value={selectedProduct}
                       onSelect={handleProductSelect}
                       fetcher={searchProducts}
@@ -504,18 +560,30 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Quantity</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      {qtyFieldLabel(currentItem.productId ? currentUom : null)}
+                    </label>
                     <input
                       type="number"
-                      min="1"
+                      min={stepOf(currentItem.productId ? currentUom : null)}
+                      step={stepOf(currentItem.productId ? currentUom : null)}
                       value={currentItem.quantity}
-                      onChange={(e) => setCurrentItem({ ...currentItem, quantity: parseInt(e.target.value) || 0 })}
+                      onChange={(e) => setCurrentItem({ ...currentItem, quantity: parseQtyInput(e.target.value) })}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400"
                     />
+                    {currentItem.productId && currentItem.sellBy && currentItem.sellBy !== 'UNIT' && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        Enter amount in {unitOf(currentUom).toLowerCase()} (up to {decimalsOf(currentUom)} decimals)
+                      </p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Unit Price</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      {currentItem.productId && currentItem.sellBy && currentItem.sellBy !== 'UNIT'
+                        ? `Price per ${unitOf(currentUom).toLowerCase()}`
+                        : 'Unit Price'}
+                    </label>
                     <input
                       type="number"
                       min="0"
@@ -581,15 +649,22 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
                     {items.map((item, index) => {
+                      const uom: UomProduct = {
+                        sellBy: item.sellBy,
+                        unitOfMeasure: item.unitOfMeasure,
+                        qtyStep: item.qtyStep,
+                        minSaleQty: item.minSaleQty,
+                        qtyDecimals: item.qtyDecimals,
+                      };
                       return (
                         <tr key={index}>
                           <td className="px-4 py-3 text-sm">{item.productName || item.productId}</td>
-                          <td className="px-4 py-3 text-sm text-right">{item.quantity}</td>
-                          <td className="px-4 py-3 text-sm text-right">Rs. {item.unitPrice}</td>
+                          <td className="px-4 py-3 text-sm text-right">{formatQty(item.quantity, uom)}</td>
+                          <td className="px-4 py-3 text-sm text-right">{getCurrencyCode()} {formatMoneyAmount(item.unitPrice)}</td>
                           <td className="px-4 py-3 text-sm text-right">{item.discountPercent}%</td>
                           <td className="px-4 py-3 text-sm text-right">{item.taxPercent}%</td>
                           <td className="px-4 py-3 text-sm text-right font-medium">
-                            Rs. {calculateItemTotal(item)}
+                            {getCurrencyCode()} {formatMoneyAmount(calculateItemTotal(item))}
                           </td>
                           {canEdit && (
                             <td className="px-4 py-3 text-right">
@@ -657,7 +732,7 @@ export default function EditPurchaseOrderModal({ isOpen, onClose, onSuccess, pur
             <div className="mt-4 flex justify-end">
               <div className="bg-gray-50 p-4 rounded-lg">
                 <div className="text-lg font-semibold">
-                  Total Amount: <span className="text-orange-600">Rs. {calculateOrderTotal()}</span>
+                  Total Amount: <span className="text-orange-600">{getCurrencyCode()} {formatMoneyAmount(calculateOrderTotal())}</span>
                 </div>
               </div>
             </div>

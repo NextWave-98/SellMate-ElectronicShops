@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import StructuredAddressFields,{type StructuredAddress} from '../../StructuredAddressFields';
 import { useState, useEffect, useCallback } from 'react';
 import { X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -8,6 +10,8 @@ import LoadingSpinner from '../../common/LoadingSpinner';
 import { isValidSriLankaPhone, formatSriLankaPhone } from '../../../utils/phone';
 
 interface Supplier {
+  phoneDetails?:import('../../../utils/phone').PhoneInputDetails;
+  addressDetails?:StructuredAddress|null;
   id: string;
   supplierCode: string;
   name: string;
@@ -125,6 +129,7 @@ const validationSchema = Yup.object({
 
 export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier }: EditSupplierModalProps) {
   const supplierHook = useSupplier();
+  const [addressDetails,setAddressDetails]=useState<StructuredAddress|null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchingDetails, setFetchingDetails] = useState(false);
 
@@ -167,6 +172,7 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
       setLoading(true);
       try {
         const submitData = {
+          addressDetails,
           id: supplier.id,
           ...values,
           creditLimit: values.creditLimit ? parseFloat(values.creditLimit) : undefined,
@@ -178,9 +184,9 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
         };
 
         const response = await supplierHook.updateSupplier(submitData);
-        
+
         if (response?.success) {
-         
+
           onSuccess();
           onClose();
         }
@@ -201,20 +207,21 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
 
   const loadSupplierDetails = useCallback(async () => {
     if (!supplier?.id) return;
-    
+
     setFetchingDetails(true);
     try {
       const response = await supplierHook.getSupplierById(supplier.id);
       const data = response?.data as Supplier;
-      
+
       if (data) {
+        setAddressDetails(data.addressDetails||null);
         formik.resetForm({
           values: {
             name: data.name || '',
             companyName: data.companyName || '',
             email: data.email || '',
-            phone: data.phone || '',
-            alternatePhone: data.alternatePhone || '',
+            phone: data.phoneDetails?.phone?.original || data.phone || '',
+            alternatePhone: data.phoneDetails?.alternatePhone?.original || data.alternatePhone || '',
             fax: data.fax || '',
             website: data.website || '',
             address: data.address || '',
@@ -232,7 +239,7 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
             accountName: data.accountName || '',
             swiftCode: data.swiftCode || '',
             contactPersonName: data.contactPersonName || '',
-            contactPersonPhone: data.contactPersonPhone || '',
+            contactPersonPhone: data.phoneDetails?.contactPersonPhone?.original || data.contactPersonPhone || '',
             contactPersonEmail: data.contactPersonEmail || '',
             contactPersonDesignation: data.contactPersonDesignation || '',
             rating: data.rating?.toString() || '3',
@@ -253,7 +260,7 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-4xl" onClick={(e) => e.stopPropagation()}>
         <div className="glass-modal-header flex items-center justify-between">
           <h2 className="text-xl font-semibold text-gray-900">Edit Supplier</h2>
@@ -270,6 +277,7 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
           <form onSubmit={formik.handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="glass-modal-scroll px-6 py-6">
             {/* Basic Information */}
+            <StructuredAddressFields value={addressDetails} onChange={setAddressDetails}/>
             <div className="mb-6">
               <h3 className="text-lg font-medium text-gray-900 mb-4">Basic Information</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -568,7 +576,7 @@ export default function EditSupplierModal({ isOpen, onClose, onSuccess, supplier
                   {formik.errors.creditDays && formik.touched.creditDays && <p className="mt-1 text-sm text-red-500">{formik.errors.creditDays}</p>}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Credit Limit (LKR)</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Credit Limit ({getCurrencyCode()})</label>
                   <input
                     type="number"
                     name="creditLimit"

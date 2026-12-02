@@ -1,6 +1,7 @@
+import { formatCurrency } from '@/utils/currency';
 import PurchaseOrderStatusBadge from './PurchaseOrderStatusBadge';
-import { FileText, Eye, Edit, Trash2, CheckCircle, XCircle, PackageCheck, RefreshCcw, Info } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { FileText } from 'lucide-react';
+import type { PurchaseOrder } from '@/hooks/usePurchaseOrder';
 import Pagination from '../../common/Pagination';
 import {
   Table,
@@ -11,25 +12,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
-
-// API PurchaseOrder type matching backend response
-interface PurchaseOrder {
-  id: string;
-  orderNumber: string;
-  orderDate: string;
-  expectedDate?: string;
-  totalAmount: number;
-  paidAmount?: number;
-  balanceAmount?: number;
-  dueAmount: number;
-  status: string;
-  paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID';
-  items?: unknown[];
-  supplier?: {
-    name: string;
-    supplierCode: string;
-  };
-}
 
 interface PurchaseOrderTableProps {
   orders: PurchaseOrder[];
@@ -67,9 +49,6 @@ export default function PurchaseOrderTable({
   selectedOrders = [],
   onSelectionChange,
 }: PurchaseOrderTableProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
   // Pagination (controlled)
   const totalPages = Math.ceil((totalItems || orders.length) / itemsPerPage);
   const currentOrders = orders;
@@ -77,24 +56,6 @@ export default function PurchaseOrderTable({
   const handleItemsPerPageChange = (value: number) => {
     onItemsPerPageChange(value);
     onPageChange(1);
-  };
-
-  console.log(currentOrders)
-
-  // Close menu when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setOpenMenuId(null);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const toggleMenu = (orderId: string) => {
-    setOpenMenuId(openMenuId === orderId ? null : orderId);
   };
 
   const isSelected = (order: PurchaseOrder) => {
@@ -119,10 +80,6 @@ export default function PurchaseOrderTable({
     } else {
       onSelectionChange(orders);
     }
-  };
-
-  const formatCurrency = (amount: number) => {
-    return `LKR ${amount.toLocaleString('en-US')}`;
   };
 
   const formatDate = (dateString: string) => {
@@ -159,7 +116,7 @@ export default function PurchaseOrderTable({
                   />
                 </TableHead>
               )}
-              <TableHead>Order #</TableHead>
+              <TableHead>PO Number</TableHead>
               <TableHead>Supplier</TableHead>
               <TableHead>Order Date</TableHead>
               <TableHead>Expected Date</TableHead>
@@ -185,7 +142,10 @@ export default function PurchaseOrderTable({
                       <FileText className="w-5 h-5 text-purple-600" />
                     </div>
                     <div className="ml-4">
-                      <div className="text-sm font-medium text-gray-900">{order.orderNumber}</div>
+                      <div className="whitespace-nowrap text-sm font-medium text-gray-900">{order.poNumber}</div>
+                      {order.importReference && (
+                        <div className="break-all text-xs text-gray-500">Ref. {order.importReference}</div>
+                      )}
                       <div className="text-xs text-gray-500">
                         {order.items?.length || 0} items
                       </div>
@@ -197,7 +157,7 @@ export default function PurchaseOrderTable({
                     {order.supplier?.name || 'Unknown Supplier'}
                   </div>
                   <div className="text-xs text-gray-500">
-                    {order.supplier?.supplierCode || 'N/A'}
+                    {order.supplier?.supplierCode || order.supplier?.supplier_code || 'N/A'}
                   </div>
                 </TableCell>
                 <TableCell>{formatDate(order.orderDate)}</TableCell>

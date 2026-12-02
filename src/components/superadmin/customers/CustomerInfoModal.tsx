@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { User, Mail, Phone, MapPin, CreditCard, Calendar, Star, ShoppingBag, DollarSign, FileText, Building2 } from 'lucide-react';
 import {
   Dialog,
@@ -18,7 +20,7 @@ interface CustomerInfoModalProps {
 export default function CustomerInfoModal({ isOpen, onClose, customer }: CustomerInfoModalProps) {
 
   const formatCurrency = (amount: number) => {
-    return `LKR ${amount.toLocaleString()}`;
+    return `${getCurrencyCode()} ${formatMoneyAmount(amount)}`;
   };
 
   const formatDate = (dateString: string) => {

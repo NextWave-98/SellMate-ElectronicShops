@@ -31,7 +31,7 @@ export default function StockTransferModal({ isOpen, onClose, onSuccess }: Stock
   const [loadingData, setLoadingData] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
-  
+
   const [formData, setFormData] = useState({
     partId: '',
     fromBranchId: '',
@@ -78,7 +78,7 @@ export default function StockTransferModal({ isOpen, onClose, onSuccess }: Stock
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!formData.partId || !formData.fromBranchId || !formData.toBranchId || !formData.quantity) {
       toast.error('Please fill in all required fields');
       return;
@@ -100,7 +100,7 @@ export default function StockTransferModal({ isOpen, onClose, onSuccess }: Stock
       };
 
       const response = await stockHook.transferStock(submitData);
-      
+
       if (response?.success) {
         toast.success('Stock transfer initiated successfully');
         onSuccess();
@@ -133,7 +133,7 @@ export default function StockTransferModal({ isOpen, onClose, onSuccess }: Stock
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold text-gray-900">Transfer Stock</h2>
@@ -207,8 +207,8 @@ export default function StockTransferModal({ isOpen, onClose, onSuccess }: Stock
                   >
                     <option value="">Select destination branch</option>
                     {branches.map((branch) => (
-                      <option 
-                        key={branch.id} 
+                      <option
+                        key={branch.id}
                         value={branch.id}
                         disabled={branch.id === formData.fromBranchId}
                       >

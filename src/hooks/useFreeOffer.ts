@@ -118,6 +118,12 @@ const useFreeOffer = () => {
     [fetchData, businessId],
   );
 
+  const getFreeOfferStock = useCallback(async (offerId: string, locationId?: string) => {
+    const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : '';
+    const response = await fetchData({ endpoint: `/free-offers/${offerId}/stock${query}`, method: 'GET', silent: true });
+    return response?.success ? response.data as Record<string, number> : null;
+  }, [fetchData]);
+
   const updateFreeOffer = useCallback(
     async (data: UpdateFreeOfferData) => {
       const { id, ...updateData } = data;
@@ -146,6 +152,7 @@ const useFreeOffer = () => {
     () => ({
       getAllFreeOffers,
       getActiveFreeOffers,
+      getFreeOfferStock,
       createFreeOffer,
       updateFreeOffer,
       deleteFreeOffer,
@@ -153,6 +160,7 @@ const useFreeOffer = () => {
     [
       getAllFreeOffers,
       getActiveFreeOffers,
+      getFreeOfferStock,
       createFreeOffer,
       updateFreeOffer,
       deleteFreeOffer,

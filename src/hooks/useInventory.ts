@@ -15,18 +15,29 @@ export interface InventoryItem {
     name: string;
     brand?: string;
     model?: string;
-    category: {
+    category?: {
       id: string;
       name: string;
       categoryCode: string;
     };
     unitPrice: number;
-    costPrice: number;
+    minStockLevel?: number | null;
+    costPrice?: number;
     primaryImage?: string;
-    warrantyMonths: number;
+    warrantyMonths?: number;
     isActive: boolean;
+    tags?: string[];
+    customAttributes?: Record<string, unknown>;
     isService?: boolean;
+    requiresUsedProducts?: boolean;
+    isMadeToOrder?: boolean;
+    trackSerials?: boolean;
     isReload?: boolean;
+    sellBy?: 'UNIT' | 'WEIGHT' | 'VOLUME' | 'LENGTH';
+    unitOfMeasure?: 'PCS' | 'KG' | 'G' | 'L' | 'ML' | 'M' | 'CM';
+    qtyStep?: number;
+    minSaleQty?: number;
+    qtyDecimals?: number;
     discountInfo?: {
       discountId: string;
       discountName: string;
@@ -79,6 +90,14 @@ interface InventoryFilters {
   itemType?: 'all' | 'products' | 'services' | 'reload';
   /** When true, filter by the exact locationId (inventory monitor). Skips centralized-inventory remapping. */
   exactLocation?: boolean;
+  /** JSON of variant attribute key -> accepted values, e.g. {"color":["Red"]}. Applied before pagination. */
+  variantFilters?: string;
+}
+
+export interface VariantFilterGroup {
+  key: string;
+  label: string;
+  values: { value: string; count: number }[];
 }
 
 interface InventoryStats {
@@ -139,7 +158,7 @@ interface StockMovement {
     sku: string;
     name: string;
     brand?: string;
-    category: {
+    category?: {
       id: string;
       name: string;
       categoryCode: string;
@@ -171,10 +190,27 @@ export const useInventory = () => {
     });
   }, [fetchData, businessId]);
 
-  // Get low stock items
-  const getLowStockItems = useCallback(async () => {
+  const searchCatalogProducts = useCallback(async (search: string, locationId?: string) => {
+    const queryParams = new URLSearchParams({ search });
+    if (businessId) queryParams.set('businessId', businessId);
+    if (locationId) queryParams.set('locationId', locationId);
+    return fetchData({ endpoint: `/inventory/catalog-search?${queryParams}`, method: 'GET', silent: true });
+  }, [fetchData, businessId]);
+
+  // Variant attributes/values used by the organization's products (POS variant filter)
+  const getVariantFilterOptions = useCallback(async () => {
     return await fetchData({
-      endpoint: '/inventory/low-stock',
+      endpoint: '/inventory/variant-filters',
+      method: 'GET',
+      silent: true
+    });
+  }, [fetchData]);
+
+  // Get low / out-of-stock alert items (optionally scoped to a location)
+  const getLowStockItems = useCallback(async (locationId?: string) => {
+    const qs = locationId ? `?locationId=${encodeURIComponent(locationId)}` : '';
+    return await fetchData({
+      endpoint: `/inventory/low-stock${qs}`,
       method: 'GET',
       silent: true
     });
@@ -234,11 +270,12 @@ export const useInventory = () => {
   }, [fetchData, businessId]);
 
   // Delete inventory
-  const deleteInventory = useCallback(async (id: string) => {
+  const deleteInventory = useCallback(async (id: string, options?: { silent?: boolean }) => {
     return await fetchData({
       endpoint: `/inventory/${id}`,
       method: 'DELETE',
-      successMessage: 'Inventory deleted successfully',
+      silent: options?.silent,
+      successMessage: options?.silent ? undefined : 'Inventory deleted successfully',
     });
   }, [fetchData]);
 
@@ -275,6 +312,90 @@ export const useInventory = () => {
     });
   }, [fetchData]);
 
+  // Export stock movements (sales, transfers, adjustments) for CSV
+  const exportStockMovements = useCallback(async (filters?: {
+    movementId?: string;
+    movementIds?: string;
+    locationId?: string;
+    startDate?: string;
+    endDate?: string;
+    movementTypes?: string;
+    productId?: string;
+    productIds?: string;
+    transferScope?: string;
+  }) => {
+    const queryParams = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== '') {
+          queryParams.append(key, String(value));
+        }
+      });
+    }
+    const endpoint = `/inventory/movements/export${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    return await fetchData({
+      endpoint,
+      method: 'GET',
+      silent: true,
+    });
+  }, [fetchData]);
+
+  /** Printable stock-movement bill with full product details */
+  const fetchStockMovementsReceiptHtml = useCallback(
+    async (
+      filters: {
+        movementId?: string;
+        movementIds?: string;
+        locationId?: string;
+        startDate?: string;
+        endDate?: string;
+        movementTypes?: string;
+        productId?: string;
+        productIds?: string;
+        transferScope?: string;
+      } = {},
+      format: 'a4' | '80mm' | '54mm' = 'a4',
+    ): Promise<string | null> => {
+      try {
+        const queryParams = new URLSearchParams();
+        Object.entries(filters).forEach(([key, value]) => {
+          if (value !== undefined && value !== null && value !== '') {
+            queryParams.append(key, String(value));
+          }
+        });
+        queryParams.set('format', format);
+        const qs = queryParams.toString();
+        const result = await fetchData({
+          method: 'GET',
+          endpoint: `/inventory/movements/receipt/html${qs ? `?${qs}` : ''}`,
+          responseType: 'blob',
+          silent: true,
+        });
+        if (!result) return null;
+        const raw = result as unknown;
+        const nested =
+          raw && typeof raw === 'object' && 'data' in raw
+            ? (raw as { data?: unknown }).data
+            : undefined;
+        const html =
+          raw instanceof Blob
+            ? await raw.text()
+            : typeof raw === 'string'
+              ? raw
+              : nested instanceof Blob
+                ? await nested.text()
+                : typeof nested === 'string'
+                  ? nested
+                  : '';
+        if (!html?.includes('<html')) return null;
+        return html;
+      } catch {
+        return null;
+      }
+    },
+    [fetchData],
+  );
+
   // Get location inventory (renamed from getBranchInventory)
   const getLocationInventory = useCallback(async (locationId: string) => {
     return await fetchData({
@@ -303,9 +424,11 @@ export const useInventory = () => {
     movements: data?.data as StockMovement[] | undefined,
     loading,
     error,
-    
+
     // Methods
     getAllInventory,
+    searchCatalogProducts,
+    getVariantFilterOptions,
     getLowStockItems,
     getInventoryStats,
     getDashboardStats,
@@ -316,6 +439,8 @@ export const useInventory = () => {
     adjustStock,
     transferStock,
     getStockMovements,
+    exportStockMovements,
+    fetchStockMovementsReceiptHtml,
     getLocationInventory,
     getLocationPartInventory,
     getBranchInventory, // Backward compatibility

@@ -46,7 +46,7 @@ export default function StaffPage() {
   const { getAllStaff, getDashboard, deleteStaff: deleteStaffAPI, createStaff, updateStaff, activateStaff, deactivateStaff, getStaffIdCard } = useStaff();
   const { staffManagementEnabled, loading: loadingOrgFeatures } = useOrgFeatures();
   const assignBranchFetch = useFetch('/staff/assign-branches/:id');
-  
+
   const [staff, setStaff] = useState<Staff[]>([]);
   const [filteredStaff, setFilteredStaff] = useState<Staff[]>([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -113,7 +113,7 @@ export default function StaffPage() {
         // Update pagination info
         setTotalStaff(response.pagination.total);
         setTotalPages(response.pagination.totalPages);
-       
+
         // Map backend response to frontend Staff type
         const mappedStaff = response.staff.map((member: any) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
           id: member.userId, // Use database UUID directly
@@ -144,11 +144,12 @@ export default function StaffPage() {
           },
           skills: [],
           performanceRating: 0,
+          isTechnician: member.isTechnician === true,
           createdAt: member.createdAt,
           updatedAt: member.updatedAt,
         }));
 
-       
+
 
         setStaff(mappedStaff);
       }
@@ -301,10 +302,10 @@ export default function StaffPage() {
 
   const handleConfirmDelete = async () => {
     if (!staffToDelete) return;
-    
+
     try {
       await deleteStaffAPI(staffToDelete.id);
-     
+
       await loadStaff();
     } catch {
       toast.error('Failed to delete staff member');

@@ -1,9 +1,12 @@
 import { useCallback } from 'react';
 import useFetch from './useFetch';
 import { useAuth } from '../context/AuthContext';
+import type { StructuredAddress } from '../components/StructuredAddressFields';
 
 // Customer Types
 export interface Customer {
+  phoneDetails?:import('../utils/phone').PhoneInputDetails;
+  addressDetails?:StructuredAddress|null;
   id: string;
   customerId: string;
   name: string;
@@ -16,6 +19,13 @@ export interface Customer {
   branchId?: string | null;
   customerType: 'WALK_IN' | 'REGULAR' | 'VIP';
   loyaltyPoints: number;
+  /** Per-customer advance outstanding cap; null = use org default */
+  advanceLimit?: number | null;
+  /** Resolved limit (customer override or org default); null = unlimited */
+  effectiveLimit?: number | null;
+  outstandingAdvance?: number;
+  /** Remaining capacity under the effective limit; null = unlimited */
+  remainingAdvance?: number | null;
   notes?: string | null;
   isActive: boolean;
   createdAt: string;
@@ -25,6 +35,7 @@ export interface Customer {
 }
 
 export interface CreateCustomerData {
+  addressDetails?:StructuredAddress|null;
   name: string;
   phone: string;
   email?: string | null;
@@ -36,11 +47,13 @@ export interface CreateCustomerData {
   branchId?: string | null; // Deprecated: use locationId
   customerType?: 'WALK_IN' | 'REGULAR' | 'VIP';
   loyaltyPoints?: number;
+  advanceLimit?: number | null;
   notes?: string | null;
   isActive?: boolean;
 }
 
 export interface UpdateCustomerData {
+  addressDetails?:StructuredAddress|null;
   name?: string;
   email?: string | null;
   phone?: string;
@@ -52,6 +65,7 @@ export interface UpdateCustomerData {
   branchId?: string | null; // Deprecated: use locationId
   customerType?: 'WALK_IN' | 'REGULAR' | 'VIP';
   loyaltyPoints?: number;
+  advanceLimit?: number | null;
   notes?: string | null;
   isActive?: boolean;
 }
@@ -105,7 +119,7 @@ const useCustomer = () => {
    */
   const createCustomer = useCallback(
     async (customerData: CreateCustomerData, silent = false) => {
-      return await baseFetchData({
+      return await baseFetchData<Customer>({
         endpoint: '/customers',
         method: 'POST',
         data: { ...customerData, businessId },
@@ -139,7 +153,7 @@ const useCustomer = () => {
    */
   const getCustomerById = useCallback(
     async (id: string, silent = true) => {
-      return await baseFetchData({
+      return await baseFetchData<Customer>({
         endpoint: `/customers/${id}`,
         method: 'GET',
         silent,
@@ -191,7 +205,7 @@ const useCustomer = () => {
         idType: typeof id,
         endpoint: `/customers/${id}`,
       });
-      
+
       return await baseFetchData({
         endpoint: `/customers/${id}`,
         method: 'DELETE',

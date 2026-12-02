@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect } from 'react';
 import { X, Building2, Phone, MapPin, CreditCard, Star, Calendar, Trash2, Edit, Eye } from 'lucide-react';
 import useSupplier from '../../../hooks/useSupplier';
@@ -71,16 +73,16 @@ export default function ViewSupplierModal({ isOpen, onClose, supplier }: ViewSup
 
   const loadPurchaseOrders = async (page = currentPage, limit = itemsPerPage) => {
     if (!supplier?.id) return;
-    
+
     try {
-      const ordersResponse = await purchaseOrderHook.getAllPurchaseOrders({ 
-        supplierId: supplier.id, 
+      const ordersResponse = await purchaseOrderHook.getAllPurchaseOrders({
+        supplierId: supplier.id,
         page,
         limit
       });
       if (ordersResponse?.data) {
         setPurchaseOrders(ordersResponse.data as PurchaseOrder[]);
-        
+
         // Extract pagination info if available
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const pagination = (ordersResponse as any).pagination;
@@ -116,7 +118,7 @@ export default function ViewSupplierModal({ isOpen, onClose, supplier }: ViewSup
 
   const loadSupplierDetails = async () => {
     if (!supplier?.id) return;
-    
+
     setLoading(true);
     try {
       const response = await supplierHook.getSupplierById(supplier.id);
@@ -191,7 +193,7 @@ export default function ViewSupplierModal({ isOpen, onClose, supplier }: ViewSup
   const data = supplierData || supplier;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div
         className="glass-modal-panel max-w-4xl"
         onClick={(e) => e.stopPropagation()}
@@ -361,7 +363,7 @@ export default function ViewSupplierModal({ isOpen, onClose, supplier }: ViewSup
                 {data.creditLimit && (
                   <div>
                     <label className="text-sm text-gray-600">Credit Limit</label>
-                    <p className="text-gray-900">LKR {data.creditLimit.toLocaleString()}</p>
+                    <p className="text-gray-900">{getCurrencyCode()} {formatMoneyAmount(data.creditLimit)}</p>
                   </div>
                 )}
               </div>
@@ -471,7 +473,7 @@ export default function ViewSupplierModal({ isOpen, onClose, supplier }: ViewSup
                       {purchaseOrders.map((order) => (
                         <tr key={order.id}>
                           <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                            {order.orderNumber}
+                            {order.poNumber}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                             {new Date(order.orderDate).toLocaleDateString()}
@@ -491,7 +493,7 @@ export default function ViewSupplierModal({ isOpen, onClose, supplier }: ViewSup
                             {order.priority}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            Rs. {order.totalAmount || '0.00'}
+                            {getCurrencyCode()} {formatMoneyAmount(order.totalAmount || '0.00')}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                             <div className="flex space-x-2">

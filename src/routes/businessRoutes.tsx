@@ -11,6 +11,7 @@ const PendingOrdersPage = lazy(() => import('../pages/branch/PendingOrdersPage')
 const PreOrderPOSPage = lazy(() => import('../pages/branch/PreOrderPOSPage'));
 const GoodsReceiptsPage = lazy(() => import('../pages/organizationadmin/GoodsReceiptsPage'));
 const StockTransfersPage = lazy(() => import('../pages/organizationadmin/StockTransfersPage'));
+const PendingCancelApprovalsPage = lazy(() => import('../pages/branch/PendingCancelApprovalsPage'));
 
 export function businessRoutes(branch = false) {
   return <>
@@ -19,6 +20,7 @@ export function businessRoutes(branch = false) {
     <Route path="debtors" element={<PermissionRoute module="sales"><DebtorsPage /></PermissionRoute>} />
     <Route path="expenses" element={<PermissionRoute permission={PERMISSIONS.SALES_READ}><ExpensesPage /></PermissionRoute>} />
     <Route path="pending-orders" element={<PermissionRoute module="sales"><PendingOrdersPage /></PermissionRoute>} />
+    <Route path="pending-cancel-approvals" element={<PermissionRoute module="sales"><PendingCancelApprovalsPage /></PermissionRoute>} />
     <Route path="pre-order-pos" element={<PermissionRoute permission={PERMISSIONS.SALES_CREATE}><PreOrderPOSPage /></PermissionRoute>} />
     {branch && <Route path="goods-receipts" element={<PermissionRoute module="goodsreceipts"><GoodsReceiptsPage /></PermissionRoute>} />}
     {branch && <Route path="transfers" element={<PermissionRoute module="stock-transfers"><StockTransfersPage /></PermissionRoute>} />}

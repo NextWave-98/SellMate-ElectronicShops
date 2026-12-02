@@ -14,6 +14,7 @@ interface SaleInvoiceFormatModalProps {
 
 const FORMATS: { id: PaperFormat; label: string; detail: string; icon: string }[] = [
   { id: 'a4', label: 'A4', detail: '210 × 297 mm – full invoice', icon: '📄' },
+  { id: 'a3', label: 'A3', detail: '297 × 420 mm – large invoice', icon: '📄' },
   { id: '80mm', label: '80mm', detail: '80 mm thermal receipt', icon: '🧾' },
   { id: '58mm', label: '58mm', detail: '58 mm mini thermal', icon: '📋' },
 ];
@@ -51,7 +52,7 @@ export default function SaleInvoiceFormatModal({
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" aria-hidden />
       <div
         role="dialog"
         aria-modal="true"

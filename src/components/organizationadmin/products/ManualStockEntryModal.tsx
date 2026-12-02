@@ -1,5 +1,7 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, Package, Layers, Tag, X } from 'lucide-react';
 import {
@@ -15,7 +17,9 @@ import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
 import LocationSelector from '../../common/LocationSelector';
 import { useProduct } from '../../../hooks/useProduct';
+import { useProductCategory } from '../../../hooks/useProductCategory';
 import { useAuth } from '../../../context/AuthContext';
+import { toCategoryOptions, type CategoryOption } from '../../../utils/productListFilters';
 
 interface Product {
   id: string;
@@ -69,8 +73,12 @@ export default function ManualStockEntryModal({
   const [submitting, setSubmitting] = useState(false);
   const [referenceNumber, setReferenceNumber] = useState('');
   const [notes, setNotes] = useState('');
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [loadingCategories, setLoadingCategories] = useState(false);
 
   const { getAllProducts, adjustProductStock, getProductVariants } = useProduct();
+  const { getAllCategories } = useProductCategory();
 
   useEffect(() => {
     if (isOpen && lockedLocationId) {
@@ -78,7 +86,37 @@ export default function ManualStockEntryModal({
     }
   }, [isOpen, lockedLocationId]);
 
-  // Search products
+  // Load categories when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const loadCategories = async () => {
+      setLoadingCategories(true);
+      try {
+        const response = await getAllCategories({
+          page: 1,
+          limit: 1000,
+          isActive: true,
+          sortBy: 'name',
+          sortOrder: 'asc',
+        });
+        if (response?.data) {
+          setCategories(toCategoryOptions(response.data));
+        } else {
+          setCategories([]);
+        }
+      } catch (error) {
+        console.error('Failed to load categories:', error);
+        setCategories([]);
+      } finally {
+        setLoadingCategories(false);
+      }
+    };
+
+    void loadCategories();
+  }, [isOpen]);
+
+  // Search products (optionally filtered by category)
   useEffect(() => {
     const searchProducts = async () => {
       if (!productSearchTerm || productSearchTerm.length < 2) {
@@ -92,10 +130,14 @@ export default function ManualStockEntryModal({
           search: productSearchTerm,
           isActive: true,
           limit: 20,
+          ...(selectedCategory ? { categoryId: selectedCategory } : {}),
         });
 
         if (response?.success && response.data) {
-          const productList = response.data.data || response.data.products || response.data || [];
+          const body = response.data;
+          const rows = typeof body === 'object' && 'data' in body ? body.data
+            : typeof body === 'object' && 'products' in body ? body.products : body;
+          const productList = Array.isArray(rows) ? rows : [];
           const transformedProducts = productList.map((product: any) => ({
             id: product.id,
             name: product.name,
@@ -122,7 +164,7 @@ export default function ManualStockEntryModal({
 
     const timeoutId = setTimeout(searchProducts, 300);
     return () => clearTimeout(timeoutId);
-  }, [productSearchTerm]);
+  }, [productSearchTerm, selectedCategory]);
 
   const handleAddProduct = async (product: Product) => {
     const existingProduct = selectedProducts.find((p) => p.id === product.id);
@@ -244,44 +286,22 @@ export default function ManualStockEntryModal({
     setSubmitting(true);
 
     try {
-      const adjustmentPromises: Promise<any>[] = [];
-
+      let failed = 0;
       for (const product of selectedProducts) {
-        if (product.hasVariants && product.variantEntries && product.variantEntries.length > 0) {
-          // Submit one adjustment per variant that has qty > 0
-          for (const entry of product.variantEntries) {
-            if (entry.quantity > 0) {
-              adjustmentPromises.push(
-                adjustProductStock({
-                  productId: entry.variantId,
-                  branchId: selectedLocation,
-                  quantity: entry.quantity,
-                  type: 'IN',
-                  reason: product.notes || notes || 'Manual stock entry',
-                  notes: referenceNumber ? `Reference: ${referenceNumber}` : undefined,
-                })
-              );
-            }
-          }
-        } else {
-          adjustmentPromises.push(
-            adjustProductStock({
-              productId: product.id,
-              branchId: selectedLocation,
-              quantity: product.quantity,
-              type: 'IN',
-              reason: product.notes || notes || 'Manual stock entry',
-              notes: referenceNumber ? `Reference: ${referenceNumber}` : undefined,
-            })
-          );
+        const entries = product.hasVariants ? (product.variantEntries ?? []).filter(e => e.quantity > 0).map(e => ({ id: e.variantId, quantity: e.quantity })) : [{ id: product.id, quantity: product.quantity }];
+        for (const entry of entries) {
+          try {
+            const result = await adjustProductStock({ productId: entry.id, branchId: selectedLocation, quantity: entry.quantity, type: 'IN', reason: product.notes || notes || 'Manual stock entry', notes: referenceNumber ? `Reference: ${referenceNumber}` : undefined });
+            if (!result?.success) { failed++; continue; }
+            // Remove successful entries so retrying failed rows cannot add them twice.
+            setSelectedProducts(prev => product.hasVariants ? prev.map(p => p.id === product.id ? { ...p, variantEntries: p.variantEntries?.map(v => v.variantId === entry.id ? { ...v, quantity: 0 } : v) } : p).filter(p => !p.hasVariants || p.variantEntries?.some(v => v.quantity > 0)) : prev.filter(p => p.id !== product.id));
+          } catch { failed++; }
         }
       }
+      onSuccess();
+      if (failed === 0) handleClose();
+      else toast.error(`${failed} stock entry/entries failed. Successful entries were saved; retry only the remaining quantities.`);
 
-      const res = await Promise.all(adjustmentPromises);
-      if (res[0]?.success === true) {
-        onSuccess();
-        handleClose();
-      }
     } catch (error: any) {
       console.error('Failed to add stock:', error);
       toast.error(error?.response?.data?.message || 'Failed to add stock');
@@ -294,6 +314,9 @@ export default function ManualStockEntryModal({
     setSelectedLocation(lockedLocationId || '');
     setSelectedProducts([]);
     setProductSearchTerm('');
+    setSelectedCategory('');
+    setProducts([]);
+    setShowProductDropdown(false);
     setReferenceNumber('');
     setNotes('');
     onClose();
@@ -360,56 +383,88 @@ export default function ManualStockEntryModal({
                 />
               </div>
 
-              {/* Product Search & Add */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Search & Add Products <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={productSearchTerm}
+              {/* Category Filter (Optional) + Product Search */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Category (Optional)
+                  </label>
+                  <select
+                    value={selectedCategory}
                     onChange={(e) => {
-                      setProductSearchTerm(e.target.value);
+                      setSelectedCategory(e.target.value);
                       setShowProductDropdown(true);
                     }}
-                    onFocus={() => setShowProductDropdown(true)}
-                    placeholder="Search by product name or SKU..."
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent"
-                  />
+                    disabled={loadingCategories}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent bg-white"
+                  >
+                    <option value="">
+                      {loadingCategories
+                        ? 'Loading categories...'
+                        : 'All categories — search any product'}
+                    </option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                  {/* Product Dropdown */}
-                  {showProductDropdown && productSearchTerm && (
-                    <div className="absolute z-[200] w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                      {loadingProducts ? (
-                        <div className="px-4 py-3 text-center text-gray-500">
-                          Searching...
-                        </div>
-                      ) : products.length > 0 ? (
-                        products.map((product) => (
-                          <div
-                            key={product.id}
-                            onClick={() => handleAddProduct(product)}
-                            className="px-4 py-3 hover:bg-orange-50 cursor-pointer border-b last:border-b-0"
-                          >
-                            <div className="font-medium text-gray-900">
-                              {product.name}
-                            </div>
-                            <div className="text-sm text-gray-600">
-                              SKU: {product.sku} | Code: {product.productCode} | 
-                              Price: Rs. {product.unitPrice.toLocaleString()}
-                              {product.brand && ` | Brand: ${product.brand}`}
-                              {product.model && ` | Model: ${product.model}`}
-                            </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Search & Add Products <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={productSearchTerm}
+                      onChange={(e) => {
+                        setProductSearchTerm(e.target.value);
+                        setShowProductDropdown(true);
+                      }}
+                      onFocus={() => setShowProductDropdown(true)}
+                      placeholder={
+                        selectedCategory
+                          ? 'Search products in selected category...'
+                          : 'Search by product name or SKU...'
+                      }
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent"
+                    />
+
+                    {/* Product Dropdown */}
+                    {showProductDropdown && productSearchTerm && (
+                      <div className="absolute z-[200] w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                        {loadingProducts ? (
+                          <div className="px-4 py-3 text-center text-gray-500">
+                            Searching...
                           </div>
-                        ))
-                      ) : (
-                        <div className="px-4 py-3 text-center text-gray-500">
-                          No products found
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        ) : products.length > 0 ? (
+                          products.map((product) => (
+                            <div
+                              key={product.id}
+                              onClick={() => handleAddProduct(product)}
+                              className="px-4 py-3 hover:bg-orange-50 cursor-pointer border-b last:border-b-0"
+                            >
+                              <div className="font-medium text-gray-900">
+                                {product.name}
+                              </div>
+                              <div className="text-sm text-gray-600">
+                                SKU: {product.sku} | Code: {product.productCode} |
+                                Price: {getCurrencyCode()} {formatMoneyAmount(product.unitPrice)}
+                                {product.brand && ` | Brand: ${product.brand}`}
+                                {product.model && ` | Model: ${product.model}`}
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="px-4 py-3 text-center text-gray-500">
+                            No products found
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -450,7 +505,7 @@ export default function ManualStockEntryModal({
                             <div className="flex items-center gap-3">
                               <div>
                                 <label className="block text-xs text-gray-600 mb-1">
-                                  {product.isReload ? 'Amount (LKR)' : 'Quantity'}
+                                  {product.isReload ? `Amount (${getCurrencyCode()})` : 'Quantity'}
                                 </label>
                                 <input
                                   type="number"

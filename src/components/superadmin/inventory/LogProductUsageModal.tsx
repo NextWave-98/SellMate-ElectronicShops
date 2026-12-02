@@ -1,3 +1,4 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useRef } from 'react';
 import {
@@ -21,6 +22,14 @@ import { useInventory } from '../../../hooks/useInventory';
 import useBarcode, { type ScannedProduct } from '../../../hooks/useBarcode';
 import BarcodeScannerModal from '../../common/BarcodeScannerModal';
 import BarcodeProductSelectModal from '../../common/BarcodeProductSelectModal';
+import {
+  formatQty,
+  parseQtyInput,
+  qtyFieldLabel,
+  stepOf,
+  unitOf,
+  validateQty,
+} from '../../../utils/qty';
 
 interface Location {
   id: string;
@@ -42,6 +51,11 @@ interface InventoryItem {
     sku: string;
     primaryImage?: string;
     costPrice?: number;
+    sellBy?: string;
+    unitOfMeasure?: string;
+    qtyStep?: number;
+    minSaleQty?: number;
+    qtyDecimals?: number;
   };
   location?: {
     id: string;
@@ -115,7 +129,7 @@ const GROUP_LABELS: Record<UsageGroup, string> = {
 const money = (v: number) =>
   new Intl.NumberFormat('en-LK', {
     style: 'currency',
-    currency: 'LKR',
+    currency: getCurrencyCode(),
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number.isFinite(v) ? v : 0);
@@ -326,12 +340,14 @@ export default function LogProductUsageModal({
 
     if (!selectedInventory) { setError('Please select a product'); return; }
     if (!locationId) { setError('Please select a location'); return; }
-    if (quantity <= 0) { setError('Quantity must be at least 1'); return; }
+    const usageUom = selectedInventory.product;
+    const qtyError = validateQty(quantity, usageUom);
+    if (qtyError) { setError(qtyError); return; }
     if (!reason.trim()) { setError('Please enter a reason'); return; }
 
     const available = selectedInventory.availableQuantity;
     if (quantity > available) {
-      setError(`Only ${available} unit(s) available at this location`);
+      setError(`Only ${formatQty(available, usageUom)} available at this location`);
       return;
     }
 
@@ -366,7 +382,7 @@ export default function LogProductUsageModal({
       if ((result as any).warning) {
         toast((result as any).warning, { icon: '\u26A0\uFE0F', duration: 9000 });
       } else {
-        toast.success(`Usage logged   ${quantity} × ${selectedInventory.product?.name}`);
+        toast.success(`Usage logged   ${formatQty(quantity, selectedInventory.product)} × ${selectedInventory.product?.name}`);
       }
       onSuccess?.();
       handleClose();
@@ -379,7 +395,15 @@ export default function LogProductUsageModal({
   // ---- Live profit impact --------------------------------------------------
   // The whole point of the feature: show the rupee figure before saving, so the
   // person logging it understands they are writing money off, not just stock.
-  const unitCost = Number(selectedInventory?.product?.costPrice ?? 0);
+  // Prefer the server's FIFO average cost for the stock actually sitting at this
+  // location. `product.costPrice` is one current figure for the whole catalogue
+  // and does not describe these particular units   so the preview shown here
+  // disagreed with the figure the backend went on to book.
+  const unitCost = Number(
+    (selectedInventory as any)?.averageCost ??
+    selectedInventory?.product?.costPrice ??
+    0,
+  );
   const grossCost = unitCost * (Number(quantity) || 0);
   const netLoss = Math.max(0, grossCost - (Number(recoveredAmount) || 0));
   const isNeutralType = usageType === 'MANUAL' || usageType === 'OTHER';
@@ -482,7 +506,10 @@ export default function LogProductUsageModal({
             {selectedInventory && (
               <div className="mt-1 flex items-center gap-2 text-xs text-green-700 bg-green-50 px-2 py-1 rounded">
                 <MapPin className="h-3 w-3" />
-                {selectedInventory.location?.name}   {availableQty} units available
+                {selectedInventory.location?.name}{' '}
+                {availableQty != null
+                  ? `${formatQty(availableQty, selectedInventory.product)} available`
+                  : 'availability unknown'}
               </div>
             )}
           </div>
@@ -581,21 +608,27 @@ export default function LogProductUsageModal({
           {/* Quantity */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Quantity <span className="text-red-500">*</span>
+              {qtyFieldLabel(selectedInventory?.product)} <span className="text-red-500">*</span>
               {availableQty !== null && (
                 <span className="ml-2 text-xs text-gray-400 font-normal">
-                  (max {availableQty})
+                  (max {formatQty(availableQty, selectedInventory?.product)})
                 </span>
               )}
             </label>
             <input
               type="number"
-              min={1}
+              min={stepOf(selectedInventory?.product)}
+              step={stepOf(selectedInventory?.product)}
               max={availableQty ?? undefined}
               value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+              onChange={(e) => setQuantity(Math.max(0, parseQtyInput(e.target.value)))}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-orange-500"
             />
+            {selectedInventory?.product?.sellBy && selectedInventory.product.sellBy !== 'UNIT' && (
+              <p className="mt-1 text-xs text-gray-500">
+                Enter amount in {unitOf(selectedInventory.product).toLowerCase()}
+              </p>
+            )}
           </div>
 
           {/* Reason */}
@@ -613,11 +646,7 @@ export default function LogProductUsageModal({
             />
           </div>
 
-          {/* When it happened + what was recovered ------------------------------
-              Back-dating matters: a write-off entered a week late must still land
-              in the month it happened, or the P&L moves the loss to the wrong
-              period. Recovery matters because scrap sales and supplier credits
-              genuinely reduce what the business lost. */}
+          {/* When it happened + what was recovered */}
           {effectiveBucket !== null && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -656,12 +685,12 @@ export default function LogProductUsageModal({
             </div>
           )}
 
-          {/* Live profit impact - the number this whole feature exists for.
-              The zero-cost case gets its own branch below. It used to sit inside
-              this `grossCost > 0` gate, which can never be true when the unit
-              cost is zero   so the one case that needed a warning was the one
-              case that showed nothing, and the entry saved as a silent LKR 0.00
-              write-off that no report could ever deduct. */}
+          {/* Live profit impact.
+              The zero-cost case gets its own branch. It used to sit inside the
+              `grossCost > 0` gate, which can never be true when the unit cost is
+              zero   so the one case that needed a warning was the one case that
+              showed nothing, and the entry saved as a silent LKR 0.00 write-off
+              that no report could ever deduct. */}
           {selectedInventory && effectiveBucket !== null && grossCost > 0 && (
             <div
               className={`rounded-lg border px-4 py-3 text-sm ${
@@ -690,7 +719,7 @@ export default function LogProductUsageModal({
                 &ldquo;{selectedInventory.product?.name}&rdquo; has no cost price
               </p>
               <p className="mt-1 text-xs leading-relaxed">
-                The stock will be deducted, but the write-off is worth LKR 0.00, so it
+                The stock will be deducted, but the write-off is worth {getCurrencyCode()} 0.00, so it
                 will not reduce profit in the Sales, Profit &amp; Loss or Inventory
                 reports. Set a cost price on the product first if you want this loss to
                 count. If the product has been received through a purchase before, the

@@ -97,14 +97,14 @@ export default function EditJobSheetModal({
 
       const locationId = jobSheet.locationId || (jobSheet as any).location?.id;
       if (locationId) {
-        getAllStaff(1, 100, { branchId: locationId, isActive: true })
+        getAllStaff(1, 100, { branchId: locationId, isActive: true, isTechnician: true })
           .then((response) => {
             const staffList = (response as { staff?: Array<{ user: { id: string; name: string; role?: { name: string } } }> })?.staff ?? [];
             setStaffOptions(
               staffList.map((member) => ({
                 userId: member.user.id,
                 name: member.user.name,
-                roleName: member.user.role?.name ?? 'Staff',
+                roleName: member.user.role?.name ?? 'Technician',
               }))
             );
           })
@@ -115,7 +115,7 @@ export default function EditJobSheetModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!formData.issueDescription || formData.issueDescription.length < 10) {
       alert('Issue description must be at least 10 characters');
       return;
@@ -130,7 +130,7 @@ export default function EditJobSheetModal({
         expectedCompletionDate: formData.expectedCompletionDate || undefined,
       };
       await onSubmit(jobSheet.id.toString(), submitData);
-     
+
     } catch (error) {
       console.error('Failed to update job sheet:', error);
     } finally {
@@ -159,12 +159,12 @@ export default function EditJobSheetModal({
     try {
       // Simulate AI enhancement
       await new Promise((resolve) => setTimeout(resolve, 2000));
-      
+
       const currentText = formData[field] || '';
       const issueDescription = formData.issueDescription || jobSheet.issueDescription || '';
-      
+
       let enhancedText = currentText;
-      
+
       if (field === 'diagnosisNotes') {
         // AI-enhanced diagnosis suggestions based on issue
         const suggestions = [
@@ -190,7 +190,7 @@ export default function EditJobSheetModal({
         ];
         enhancedText = repairSteps.join('\n');
       }
-      
+
       setFormData((prev) => ({
         ...prev,
         [field]: enhancedText,

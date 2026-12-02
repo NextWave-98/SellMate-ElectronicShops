@@ -1,6 +1,7 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import SupplierStatusBadge from './SupplierStatusBadge';
-import { Building2, Edit, Trash2, Eye, Phone, Mail, Star, Plus, Info } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { Building2, Phone, Mail, Star } from 'lucide-react';
 import Pagination from '../../common/Pagination';
 import {
   Table,
@@ -12,27 +13,7 @@ import {
 } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
 
-// API Supplier type matching backend response
-interface Supplier {
-  id: string;
-  supplierCode: string;
-  name: string;
-  supplierType: string;
-  contactPersonName?: string;
-  contactPersonPhone?: string;
-  email?: string;
-  phone?: string;
-  address?: string;
-  city?: string;
-  creditLimit?: number;
-  creditDays?: number;
-  paymentTerms?: string;
-  rating?: number;
-  status?: string;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+import type { Supplier } from '../../../hooks/useSupplier';
 
 interface SupplierTableProps {
   suppliers: Supplier[];
@@ -52,25 +33,7 @@ interface SupplierTableProps {
   onSelectionChange?: (suppliers: Supplier[]) => void;
 }
 
-export default function SupplierTable({ suppliers, onEdit, onDelete, onView, onAddPO, currentPage = 1, itemsPerPage = 10, totalItems = suppliers.length, onPageChange = () => {}, onItemsPerPageChange = () => {}, selectable = false, selectedSuppliers = [], onSelectionChange }: SupplierTableProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // Close menu when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setOpenMenuId(null);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const toggleMenu = (supplierId: string) => {
-    setOpenMenuId(openMenuId === supplierId ? null : supplierId);
-  };
+export default function SupplierTable({ suppliers, currentPage = 1, itemsPerPage = 10, totalItems = suppliers.length, onPageChange = () => {}, onItemsPerPageChange = () => {}, selectable = false, selectedSuppliers = [], onSelectionChange }: SupplierTableProps) {
 
   const isSelected = (supplier: Supplier) => {
     return selectedSuppliers.some(selected => selected.id === supplier.id);
@@ -106,7 +69,7 @@ export default function SupplierTable({ suppliers, onEdit, onDelete, onView, onA
   };
 
   const formatCurrency = (amount: number) => {
-    return `LKR ${amount.toLocaleString('en-US')}`;
+    return `${getCurrencyCode()} ${formatMoneyAmount(amount)}`;
   };
 
   const renderRating = (rating: number) => {

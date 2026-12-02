@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import type { Inventory } from '../../../types/inventory.types';
 import Pagination from '../../common/Pagination';
 import { Badge } from '@/components/ui/badge';
@@ -29,9 +31,9 @@ interface ProductsTableProps {
   onEdit?: (item: Inventory) => void;
 }
 
-export default function ProductsTable({ 
-  items, 
-  selectedProducts, 
+export default function ProductsTable({
+  items,
+  selectedProducts,
   onSelectionChange,
   pagination,
   onPageChange,
@@ -39,7 +41,7 @@ export default function ProductsTable({
   onEdit,
 }: ProductsTableProps) {
   const formatCurrency = (amount: number) => {
-    return `LKR ${amount.toLocaleString('en-US')}`;
+    return `${getCurrencyCode()} ${formatMoneyAmount(amount)}`;
   };
 
   const getStatusColor = (status: string) => {

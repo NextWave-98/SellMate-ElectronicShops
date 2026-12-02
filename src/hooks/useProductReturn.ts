@@ -16,7 +16,7 @@ export interface ProductReturn {
   quantity: number;
   productValue: number;
   refundAmount?: number | null;
-  status: 'RECEIVED' | 'INSPECTING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'REPLACEMENT_SENT';
+  status: 'RECEIVED' | 'PENDING' | 'INSPECTING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'PROCESSING' | 'REFUND_PROCESSED' | 'COMPLETED' | 'CANCELLED' | 'REPLACEMENT_SENT';
   resolutionType?: string | null; // Enum values
   notes?: string | null;
   customerName?: string | null;
@@ -131,6 +131,7 @@ export interface ProcessReturnData {
   // For REFUND_PROCESSED
   refundAmount?: number;
   refundMethod?: 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'MOBILE_PAYMENT' | 'CHECK' | 'OTHER';
+  processGatewayRefund?: boolean;
   // For RETURNED_SUPPLIER
   supplierReturnData?: {
     supplierId: string;
@@ -209,7 +210,14 @@ const useProductReturn = () => {
   const rejectReturnFetch = useFetch();
   const processReturnFetch = useFetch();
   const cancelReturnFetch = useFetch();
-  const getReturnStatsFetch = useFetch();
+  const getReturnStatsFetch = useFetch<{
+    total: number;
+    totalValue: number;
+    totalRefundAmount: number;
+    byStatus?: Record<string, number>;
+    byCategory?: Record<string, number>;
+    byPriority?: Record<string, number>;
+  }>();
   const getReturnAnalyticsFetch = useFetch();
 
   // Get all returns with pagination and filters
@@ -238,7 +246,7 @@ const useProductReturn = () => {
         silent: true,
       });
     },
-    [getReturnsFetch]
+    [getReturnsFetch.fetchData]
   );
 
   // Get return by ID
@@ -250,7 +258,7 @@ const useProductReturn = () => {
         silent: true,
       });
     },
-    [getReturnByIdFetch]
+    [getReturnByIdFetch.fetchData]
   );
 
   // Get return by number
@@ -262,7 +270,7 @@ const useProductReturn = () => {
         silent: true,
       });
     },
-    [getReturnByNumberFetch]
+    [getReturnByNumberFetch.fetchData]
   );
 
   // Create new return
@@ -274,7 +282,7 @@ const useProductReturn = () => {
         data,
       });
     },
-    [createReturnFetch]
+    [createReturnFetch.fetchData]
   );
 
   // Inspect return
@@ -286,7 +294,7 @@ const useProductReturn = () => {
         data,
       });
     },
-    [inspectReturnFetch]
+    [inspectReturnFetch.fetchData]
   );
 
   // Approve return
@@ -298,7 +306,7 @@ const useProductReturn = () => {
         data,
       });
     },
-    [approveReturnFetch]
+    [approveReturnFetch.fetchData]
   );
 
   // Reject return
@@ -310,7 +318,7 @@ const useProductReturn = () => {
         data,
       });
     },
-    [rejectReturnFetch]
+    [rejectReturnFetch.fetchData]
   );
 
   // Process return
@@ -322,7 +330,7 @@ const useProductReturn = () => {
         data,
       });
     },
-    [processReturnFetch]
+    [processReturnFetch.fetchData]
   );
 
   // Cancel return
@@ -334,7 +342,7 @@ const useProductReturn = () => {
         data,
       });
     },
-    [cancelReturnFetch]
+    [cancelReturnFetch.fetchData]
   );
 
   // Get return statistics
@@ -348,7 +356,7 @@ const useProductReturn = () => {
         silent: true,
       });
     },
-    [getReturnStatsFetch]
+    [getReturnStatsFetch.fetchData]
   );
 
   // Get return analytics
@@ -364,7 +372,7 @@ const useProductReturn = () => {
         silent: true,
       });
     },
-    [getReturnAnalyticsFetch]
+    [getReturnAnalyticsFetch.fetchData]
   );
 
   return {

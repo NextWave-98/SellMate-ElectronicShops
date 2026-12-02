@@ -2,7 +2,7 @@ import { SERVICE_INTEGRATIONS } from '../config/integrations';
 /**
  * usePermissions Hook
  * React hook for checking permissions and roles in components
- * 
+ *
  * Role Hierarchy:
  * - SUPER_ADMIN: Platform owner (1-2 users), manages ALL organizations
  * - ADMIN: Organization administrator, manages their OWN business
@@ -170,8 +170,21 @@ export const usePermissions = () => {
 
   const canViewPurchaseOrderCosts = useCallback((): boolean => {
     if (isSuperAdmin || isAdmin || isManager) return true;
-    return hasPermission('purchaseorders.viewcost');
-  }, [isSuperAdmin, isAdmin, isManager, hasPermission]);
+    // Purchase order access includes its prices, discounts, tax and totals.
+    return canAccessModule('purchaseorders');
+  }, [isSuperAdmin, isAdmin, isManager, canAccessModule]);
+
+  /**
+   * Product catalog cost visibility. When org `posStaffCostHidden` is on,
+   * staff cannot see cost even with products.* permissions.
+   */
+  const canViewProductCost = useCallback(
+    (staffCostHidden = false): boolean => {
+      if (isSuperAdmin || isAdmin || isManager) return true;
+      return !staffCostHidden;
+    },
+    [isSuperAdmin, isAdmin, isManager],
+  );
 
   return useMemo(
     () => ({
@@ -207,6 +220,7 @@ export const usePermissions = () => {
       subscriptionLimits,
       hasFeature,
       canViewPurchaseOrderCosts,
+      canViewProductCost,
 
       // Pre-defined permission constants
       PERMISSIONS,
@@ -237,6 +251,7 @@ export const usePermissions = () => {
       isSubscriptionActive,
       subscriptionLimits,
       hasFeature,
+      canViewProductCost,
       canViewPurchaseOrderCosts,
     ]
   );

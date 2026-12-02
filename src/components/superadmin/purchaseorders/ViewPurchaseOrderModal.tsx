@@ -1,5 +1,8 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { X } from 'lucide-react';
 import type { PurchaseOrder, PurchaseOrderItem } from '../../../hooks/usePurchaseOrder';
+import { formatQty } from '../../../utils/qty';
 
 interface ViewPurchaseOrderModalProps {
   isOpen: boolean;
@@ -14,7 +17,7 @@ export default function ViewPurchaseOrderModal({ isOpen, onClose, purchaseOrder 
     const subtotal = item.quantity * item.unitPrice;
     const discount = (subtotal * (item.discountPercent || 0)) / 100;
     const afterDiscount = subtotal - discount;
-    const tax = (afterDiscount * (item.taxPercent || 0)) / 100;
+    const tax = (afterDiscount * (item.taxRate || 0)) / 100;
     return afterDiscount + tax;
   };
 
@@ -48,7 +51,7 @@ export default function ViewPurchaseOrderModal({ isOpen, onClose, purchaseOrder 
         <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center">
           <div>
             <h2 className="text-xl font-semibold text-gray-900">Purchase Order Details</h2>
-            <p className="text-sm text-gray-500">{purchaseOrder.orderNumber}</p>
+            <p className="text-sm text-gray-500">PO Number {purchaseOrder.poNumber}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X className="w-6 h-6" />
@@ -146,22 +149,22 @@ export default function ViewPurchaseOrderModal({ isOpen, onClose, purchaseOrder 
                         {item.notes && <div className="text-xs text-gray-400 mt-1">{item.notes}</div>}
                       </td>
                       <td className="px-4 py-3 text-sm text-right">
-                        {item.quantity}
+                        {formatQty(item.quantity, item.product)}
                         {(item.receivedQuantity > 0 || item.acceptedQuantity > 0) && (
                           <div className="text-xs text-gray-500">
-                            Received: {item.receivedQuantity || 0} | Accepted: {item.acceptedQuantity || 0}
+                            Received: {formatQty(item.receivedQuantity || 0, item.product)} | Accepted: {formatQty(item.acceptedQuantity || 0, item.product)}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-sm text-right">Rs. {item.unitPrice}</td>
+                      <td className="px-4 py-3 text-sm text-right">{getCurrencyCode()} {formatMoneyAmount(item.unitPrice)}</td>
                       <td className="px-4 py-3 text-sm text-right">
                         {item.discountPercent > 0 ? `${item.discountPercent}%` : '-'}
                       </td>
                       <td className="px-4 py-3 text-sm text-right">
-                        {item.taxPercent > 0 ? `${item.taxPercent}%` : '-'}
+                        {item.taxRate > 0 ? `${item.taxRate}%` : '-'}
                       </td>
                       <td className="px-4 py-3 text-sm text-right font-medium">
-                        Rs. {calculateItemTotal(item).toFixed(2)}
+                        {getCurrencyCode()} {formatMoneyAmount(calculateItemTotal(item))}
                       </td>
                     </tr>
                   ))}
@@ -175,34 +178,34 @@ export default function ViewPurchaseOrderModal({ isOpen, onClose, purchaseOrder 
             <div className="bg-gray-50 p-4 rounded-lg space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-600">Subtotal:</span>
-                <span className="font-medium">Rs. {purchaseOrder.subtotal || '0.00'}</span>
+                <span className="font-medium">{getCurrencyCode()} {formatMoneyAmount(purchaseOrder.subtotal || '0.00')}</span>
               </div>
-              
+
               {purchaseOrder.discountAmount > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600">Discount:</span>
-                  <span className="font-medium text-red-600">- Rs. {purchaseOrder.discountAmount}</span>
+                  <span className="font-medium text-red-600">- {getCurrencyCode()} {formatMoneyAmount(purchaseOrder.discountAmount)}</span>
                 </div>
               )}
-              
+
               {purchaseOrder.taxAmount > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600">Tax:</span>
-                  <span className="font-medium">Rs. {purchaseOrder.taxAmount}</span>
+                  <span className="font-medium">{getCurrencyCode()} {formatMoneyAmount(purchaseOrder.taxAmount)}</span>
                 </div>
               )}
-              
+
               {purchaseOrder.shippingCost > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600">Shipping:</span>
-                  <span className="font-medium">Rs. {purchaseOrder.shippingCost}</span>
+                  <span className="font-medium">{getCurrencyCode()} {formatMoneyAmount(purchaseOrder.shippingCost)}</span>
                 </div>
               )}
-              
+
               <div className="border-t pt-2 flex justify-between">
                 <span className="text-lg font-semibold">Total Amount:</span>
                 <span className="text-lg font-semibold text-orange-600">
-                  Rs. {purchaseOrder.totalAmount || '0.00'}
+                  {getCurrencyCode()} {formatMoneyAmount(purchaseOrder.totalAmount || '0.00')}
                 </span>
               </div>
 
@@ -210,11 +213,11 @@ export default function ViewPurchaseOrderModal({ isOpen, onClose, purchaseOrder 
                 <>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">Paid Amount:</span>
-                    <span className="font-medium text-green-600">Rs. {purchaseOrder.paidAmount}</span>
+                    <span className="font-medium text-green-600">{getCurrencyCode()} {formatMoneyAmount(purchaseOrder.paidAmount)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">Due Amount:</span>
-                    <span className="font-medium text-orange-600">Rs. {purchaseOrder.dueAmount || '0.00'}</span>
+                    <span className="font-medium text-orange-600">{getCurrencyCode()} {formatMoneyAmount(purchaseOrder.balanceAmount ?? purchaseOrder.dueAmount)}</span>
                   </div>
                 </>
               )}

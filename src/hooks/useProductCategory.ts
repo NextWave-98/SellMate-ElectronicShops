@@ -9,7 +9,7 @@ interface ProductCategory {
   parentId?: string;
   parent?: ProductCategory;
   children?: ProductCategory[];
-  image?: string;
+  image?: string | null;
   isActive: boolean;
   displayOrder: number;
   productCount?: number;
@@ -44,8 +44,9 @@ interface CreateCategoryData {
   displayOrder?: number;
 }
 
-interface UpdateCategoryData extends Partial<CreateCategoryData> {
+interface UpdateCategoryData extends Partial<Omit<CreateCategoryData, 'image'>> {
   id: string;
+  image?: string | null;
 }
 
 export const useProductCategory = () => {
@@ -66,7 +67,7 @@ export const useProductCategory = () => {
       });
     }
     const endpoint = `/productcategories${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-    return await fetchData({
+    return await fetchData<ProductCategory[]>({
       endpoint,
       method: 'GET',  silent:true
     });
@@ -95,6 +96,21 @@ export const useProductCategory = () => {
       method: 'GET',  silent:true
     });
   }, [fetchData]);
+
+  // Upload a category image before saving its URL with the category.
+  const uploadCategoryImage = useCallback(async (file: File): Promise<string> => {
+    const response = await fetchData<{ url: string }>({
+      endpoint: '/productcategories/upload-image',
+      method: 'POST',
+      image: file,
+      data: { businessId },
+      silent: true,
+    });
+    if (!response?.success || !response.data?.url) {
+      throw new Error(response?.message || 'Failed to upload category image');
+    }
+    return response.data.url;
+  }, [fetchData, businessId]);
 
   // Create category
   const createCategory = useCallback(async (categoryData: CreateCategoryData) => {
@@ -128,7 +144,7 @@ export const useProductCategory = () => {
 
   // Bulk upload categories
   const bulkUploadCategories = useCallback(async (file: File) => {
-    return await fetchData({
+    return await fetchData<{ created: number; updated: number; skipped: number }>({
       endpoint: '/productcategories/bulk-upload',
       method: 'POST',
       file: file,
@@ -144,7 +160,7 @@ export const useProductCategory = () => {
     stats: data?.data as CategoryStats | undefined,
     loading,
     error,
-    
+
     // Methods
     getAllCategories,
     getCategoryTree,
@@ -152,6 +168,7 @@ export const useProductCategory = () => {
     getCategoryById,
     createCategory,
     updateCategory,
+    uploadCategoryImage,
     deleteCategory,
     bulkUploadCategories,
     reset,

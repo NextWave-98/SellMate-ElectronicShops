@@ -1,9 +1,14 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable react-hooks/exhaustive-deps */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect } from 'react';
 import { X, Package, TrendingUp, TrendingDown, MapPin, Tag } from 'lucide-react';
 import { useProduct, type ProductItem } from '../../../hooks/useProduct';
+import { useCanViewProductCost } from '../../../hooks/useCanViewProductCost';
 import LoadingSpinner from '../../common/LoadingSpinner';
 import toast from 'react-hot-toast';
+import { resolveProductStockQuantity } from '../../../utils/productListFilters';
+import { formatQtyWithUnit } from '../../../utils/qty';
 
 interface ViewStockModalProps {
   isOpen: boolean;
@@ -33,6 +38,7 @@ interface ProductDetail extends ProductItem {
 }
 
 export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStockModalProps) {
+  const canViewProductCost = useCanViewProductCost();
   const productHook = useProduct();
   const [loading, setLoading] = useState(false);
   const [productDetail, setProductDetail] = useState<ProductDetail | null>(null);
@@ -81,7 +87,7 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
 
   const formatCurrency = (value?: number | null) => {
     if (value === undefined || value === null) return 'N/A';
-    return `LKR ${Number(value).toLocaleString()}`;
+    return `${getCurrencyCode()} ${formatMoneyAmount(Number(value))}`;
   };
 
   const getStockStatusLabel = (
@@ -100,10 +106,7 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
   if (!isOpen) return null;
 
   const data = productDetail;
-  const totalQty =
-    data?.totalInventory ??
-    data?.inventorySummary?.totalQuantity ??
-    0;
+  const totalQty = data ? resolveProductStockQuantity(data) : 0;
   const totalAvailable =
     data?.totalAvailable ??
     data?.inventorySummary?.totalAvailable ??
@@ -114,7 +117,7 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
     : { label: 'Unknown', color: 'gray' };
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-3xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex items-center justify-between">
@@ -205,20 +208,20 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
                 </div> */}
                 <div className="bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">
                   <p className="text-xs text-gray-500 mb-1">Available</p>
-                  <p className="text-2xl font-bold text-green-700">{totalAvailable}</p>
+                  <p className="text-2xl font-bold text-green-700">{formatQtyWithUnit(totalAvailable, data)}</p>
                 </div>
                 <div className="bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">
                   <p className="text-xs text-gray-500 mb-1 flex items-center justify-center gap-1">
                     <TrendingDown className="w-3 h-3 text-red-500" /> Min Level
                   </p>
                   <p className="text-2xl font-bold text-gray-900">
-                    {data.minStockLevel ?? ' '}
+                    {data.minStockLevel != null ? formatQtyWithUnit(data.minStockLevel, data) : ' '}
                   </p>
                 </div>
                 <div className="bg-gray-50 rounded-lg p-4 border border-gray-200 text-center">
                   <p className="text-xs text-gray-500 mb-1">Reorder At</p>
                   <p className="text-2xl font-bold text-gray-900">
-                    {data.reorderLevel ?? ' '}
+                    {data.reorderLevel != null ? formatQtyWithUnit(data.reorderLevel, data) : ' '}
                   </p>
                 </div>
               </div>
@@ -227,8 +230,8 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
               {data.maxStockLevel && data.maxStockLevel > 0 && (
                 <div className="mt-4 bg-gray-50 rounded-lg p-4">
                   <div className="flex justify-between text-sm text-gray-600 mb-1">
-                    <span>Current: {totalQty}</span>
-                    <span>Max: {data.maxStockLevel}</span>
+                    <span>Current: {formatQtyWithUnit(totalQty, data)}</span>
+                    <span>Max: {formatQtyWithUnit(data.maxStockLevel, data)}</span>
                   </div>
                   <div className="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
                     <div
@@ -278,17 +281,17 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
                       <div className="flex gap-6 text-right">
                         <div>
                           <p className="text-xs text-gray-500">Qty</p>
-                          <p className="font-semibold text-gray-900">{loc.quantity}</p>
+                          <p className="font-semibold text-gray-900">{formatQtyWithUnit(loc.quantity, data)}</p>
                         </div>
                         <div>
                           <p className="text-xs text-gray-500">Available</p>
-                          <p className="font-semibold text-green-700">{loc.availableQuantity}</p>
+                          <p className="font-semibold text-green-700">{formatQtyWithUnit(loc.availableQuantity, data)}</p>
                         </div>
                         {loc.reservedQuantity > 0 && (
                           <div>
                             <p className="text-xs text-gray-500">Reserved</p>
                             <p className="font-semibold text-orange-600">
-                              {loc.reservedQuantity}
+                              {formatQtyWithUnit(loc.reservedQuantity, data)}
                             </p>
                           </div>
                         )}
@@ -310,7 +313,7 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
                   <label className="text-xs text-gray-500">Unit Price</label>
                   <p className="text-gray-900 font-semibold">{formatCurrency(data.unitPrice)}</p>
                 </div>
-                {data.costPrice !== undefined && data.costPrice !== null && (
+                {canViewProductCost && data.costPrice !== undefined && data.costPrice !== null && (
                   <div>
                     <label className="text-xs text-gray-500">Cost Price</label>
                     <p className="text-gray-900 font-semibold">
@@ -326,14 +329,26 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
                     </p>
                   </div>
                 )}
-                {totalQty > 0 && data.costPrice !== undefined && data.costPrice !== null && (
-                  <div>
-                    <label className="text-xs text-gray-500">Total Stock Value (Cost)</label>
-                    <p className="text-gray-900 font-semibold">
-                      {formatCurrency(Number(data.costPrice) * totalQty)}
-                    </p>
-                  </div>
-                )}
+                {canViewProductCost && totalQty > 0 && (() => {
+                  // Stock value comes from the server, which sums each layer at
+                  // what that layer actually cost. Multiplying the product's
+                  // current cost price by the quantity   which is what this used
+                  // to do   reprices old stock at today's price every time
+                  // somebody edits the product.
+                  const apiValue = (data as any)?.totalValue;
+                  const apiAvg = (data as any)?.averageCost;
+                  const value =
+                    apiValue != null ? Number(apiValue)
+                    : apiAvg != null ? Number(apiAvg) * totalQty
+                    : null;
+                  if (value == null) return null;
+                  return (
+                    <div>
+                      <label className="text-xs text-gray-500">Total Stock Value (Cost)</label>
+                      <p className="text-gray-900 font-semibold">{formatCurrency(value)}</p>
+                    </div>
+                  );
+                })()}
                 {totalQty > 0 && (
                   <div>
                     <label className="text-xs text-gray-500">Total Stock Value (Retail)</label>
@@ -353,7 +368,7 @@ export default function ViewStockModal({ isOpen, onClose, stockItem }: ViewStock
                   <p className="text-sm text-green-700">
                     {data.discountInfo.discountType === 'PERCENTAGE'
                       ? `${data.discountInfo.discountValue}% off`
-                      : `LKR ${data.discountInfo.discountValue} off`}{' '}
+                      : `${getCurrencyCode()} ${formatMoneyAmount(data.discountInfo.discountValue)} off`}{' '}
                     → Effective Price: {formatCurrency(data.discountInfo.effectivePrice)}
                   </p>
                 </div>

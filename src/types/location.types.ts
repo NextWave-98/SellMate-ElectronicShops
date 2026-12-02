@@ -1,30 +1,42 @@
 // Location Types - Aligned with Backend Location System
 
-export enum LocationType {
-  WAREHOUSE = "WAREHOUSE",
-  BRANCH = "BRANCH",
-  STORE = "STORE",
-  OUTLET = "OUTLET"
-}
+export const LocationType = {
+  WAREHOUSE: "WAREHOUSE",
+  BRANCH: "BRANCH",
+  STORE: "STORE",
+  OUTLET: "OUTLET"
+} as const;
+
+export type LocationType = typeof LocationType[keyof typeof LocationType];
 
 export interface Location {
   id: string;
   name: string;
   locationCode: string;
   locationType: LocationType;
+  timezone?: string | null;
   address?: string | null;
+  city?: string | null;
   phone?: string | null;
+  phone2?: string | null;
+  phone3?: string | null;
   email?: string | null;
+  /**
+   * Branch's own receipt logo (ImageKit URL). Null/empty means bills fall back
+   * to the organization's logo. Uploaded through its own endpoint, not through
+   * the JSON update, so it is not part of Create/Update DTOs.
+   */
+  logo?: string | null;
   isActive: boolean;
-  
+
   // Warehouse-specific fields
   isMainWarehouse?: boolean;
   warehouseCapacity?: number | null;
-  
+
   // Metadata
   createdAt: string;
   updatedAt: string;
-  
+
   // Relations
   _count?: {
     users: number;
@@ -69,10 +81,15 @@ export interface LocationStats {
 
 export interface CreateLocationDTO {
   name: string;
-  locationCode: string;
+  /** Optional  the backend generates one when it is not supplied. */
+  locationCode?: string;
   locationType: LocationType;
+  timezone?: string | null;
   address?: string;
+  city?: string;
   phone?: string;
+  phone2?: string;
+  phone3?: string;
   email?: string;
   isMainWarehouse?: boolean;
   warehouseCapacity?: number;
@@ -80,8 +97,12 @@ export interface CreateLocationDTO {
 
 export interface UpdateLocationDTO {
   name?: string;
+  timezone?: string | null;
   address?: string;
+  city?: string;
   phone?: string;
+  phone2?: string;
+  phone3?: string;
   email?: string;
   isActive?: boolean;
   warehouseCapacity?: number;

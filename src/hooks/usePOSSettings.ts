@@ -9,7 +9,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import { getAccessToken } from "../utils/tokenStorage";
 
-export type PaperFormat = "a4" | "80mm" | "58mm";
+export type PaperFormat = "a4" | "a3" | "80mm" | "58mm";
 export type BarcodeReaderType = "usb" | "bluetooth" | "camera" | "none";
 
 export interface POSSettings {
@@ -23,6 +23,16 @@ export interface POSSettings {
   /** Organization-level: Quick POS can create system-only courier sales using branch details */
   courierStockAdjustmentOnly: boolean;
   /**
+   * Per-branch: print this branch's own name/address/phone on receipts instead
+   * of the organization's. false = organization details (the default, and what
+   * every receipt printed before this setting existed).
+   */
+  receiptUseBranchInfo: boolean;
+  /**
+   * Per-branch: optional name printed on bills. Blank = use branch/org name.
+   */
+  receiptDisplayName: string;
+  /**
    * Organization-level: master switch for the Quick POS "Send Bill" button.
    * Off for every organization until it is turned on in POS Settings.
    */
@@ -35,6 +45,20 @@ export interface POSSettings {
   billShareWhatsappEnabled: boolean;
   /** Organization-level message template; null = built-in default. */
   billShareMessage: string | null;
+  /** Organization-level: show the Quick POS "Cancel sale" button (default on). */
+  saleCancelEnabled: boolean;
+  /**
+   * Organization-level: non-admin staff cancel creates a pending approval
+   * instead of cancelling immediately (default off).
+   */
+  saleCancelApprovalRequired: boolean;
+  /**
+   * Organization-level: bills print each discounted item's selling price and
+   * the price the customer paid, plus a "You Saved" total (default off).
+   */
+  receiptShowOriginalPrice: boolean;
+  /** Organization-level: Quick POS may set an optional past sale date (default off). */
+  allowBackdatedSales: boolean;
 }
 
 const DEFAULT_SETTINGS: POSSettings = {
@@ -44,11 +68,17 @@ const DEFAULT_SETTINGS: POSSettings = {
   autoCashDrawer: true,
   autoPrintOnSale: true,
   courierStockAdjustmentOnly: false,
+  receiptUseBranchInfo: false,
+  receiptDisplayName: "",
   billShareEnabled: false,
   billShareEmailEnabled: true,
   billShareSmsEnabled: false,
   billShareWhatsappEnabled: true,
   billShareMessage: null,
+  saleCancelEnabled: true,
+  saleCancelApprovalRequired: false,
+  receiptShowOriginalPrice: false,
+  allowBackdatedSales: false,
 };
 
 const BASE_URL =
@@ -123,6 +153,11 @@ export function usePOSSettings() {
             courierStockAdjustmentOnly:
               d.courierStockAdjustmentOnly ??
               DEFAULT_SETTINGS.courierStockAdjustmentOnly,
+            receiptUseBranchInfo:
+              d.receiptUseBranchInfo ??
+              DEFAULT_SETTINGS.receiptUseBranchInfo,
+            receiptDisplayName:
+              d.receiptDisplayName ?? DEFAULT_SETTINGS.receiptDisplayName,
             billShareEnabled:
               d.billShareEnabled ?? DEFAULT_SETTINGS.billShareEnabled,
             billShareEmailEnabled:
@@ -134,6 +169,16 @@ export function usePOSSettings() {
               DEFAULT_SETTINGS.billShareWhatsappEnabled,
             billShareMessage:
               d.billShareMessage ?? DEFAULT_SETTINGS.billShareMessage,
+            saleCancelEnabled:
+              d.saleCancelEnabled ?? DEFAULT_SETTINGS.saleCancelEnabled,
+            saleCancelApprovalRequired:
+              d.saleCancelApprovalRequired ??
+              DEFAULT_SETTINGS.saleCancelApprovalRequired,
+            receiptShowOriginalPrice:
+              d.receiptShowOriginalPrice ??
+              DEFAULT_SETTINGS.receiptShowOriginalPrice,
+            allowBackdatedSales:
+              d.allowBackdatedSales ?? DEFAULT_SETTINGS.allowBackdatedSales,
           };
           if (d.defaultFormat) {
             alwaysCache.defaultFormat = d.defaultFormat as PaperFormat;
@@ -203,6 +248,8 @@ export function usePOSSettings() {
             autoCashDrawer: merged.autoCashDrawer,
             autoPrintOnSale: merged.autoPrintOnSale,
             courierStockAdjustmentOnly: merged.courierStockAdjustmentOnly,
+            receiptUseBranchInfo: merged.receiptUseBranchInfo,
+            receiptDisplayName: merged.receiptDisplayName,
             // Bill share is organization-wide. Only forward the keys the caller
             // actually changed   sending the cached copy from every branch that
             // saves printer settings would let a stale cache flip the feature.
@@ -220,6 +267,18 @@ export function usePOSSettings() {
               : {}),
             ...(partial.billShareMessage !== undefined
               ? { billShareMessage: partial.billShareMessage }
+              : {}),
+            ...(partial.saleCancelEnabled !== undefined
+              ? { saleCancelEnabled: partial.saleCancelEnabled }
+              : {}),
+            ...(partial.saleCancelApprovalRequired !== undefined
+              ? {
+                  saleCancelApprovalRequired:
+                    partial.saleCancelApprovalRequired,
+                }
+              : {}),
+            ...(partial.receiptShowOriginalPrice !== undefined
+              ? { receiptShowOriginalPrice: partial.receiptShowOriginalPrice }
               : {}),
           }),
         },
@@ -255,6 +314,7 @@ export function usePOSSettings() {
         autoCashDrawer: DEFAULT_SETTINGS.autoCashDrawer,
         courierStockAdjustmentOnly:
           DEFAULT_SETTINGS.courierStockAdjustmentOnly,
+        receiptUseBranchInfo: DEFAULT_SETTINGS.receiptUseBranchInfo,
       }),
     }).catch(() => {
       /* ignore network errors on reset */

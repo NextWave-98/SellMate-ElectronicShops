@@ -1,8 +1,11 @@
 import { useCallback } from 'react';
 import useFetch from './useFetch';
 import { useAuth } from '../context/AuthContext';
+import type { StructuredAddress } from '../components/StructuredAddressFields';
 
 export interface Supplier {
+  phoneDetails?:import('../utils/phone').PhoneInputDetails;
+  addressDetails?:StructuredAddress|null;
   id: string;
   supplierCode: string;
   name: string;
@@ -244,7 +247,7 @@ export const useSupplier = () => {
     performance: data?.data as SupplierPerformance | undefined,
     loading,
     error,
-    
+
     // Methods
     getAllSuppliers,
     getSupplierStats,

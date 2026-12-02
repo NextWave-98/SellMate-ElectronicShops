@@ -1,13 +1,17 @@
 import { SERVICE_INTEGRATIONS } from '../../config/integrations';
+import useSales from '../../hooks/useSales';
+import SaleInvoiceFormatModal, { type InvoiceAction } from '../sales/SaleInvoiceFormatModal';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import React, { useState, useEffect, useRef } from 'react';
 import { todayColombo, formatDateTime } from '@/utils/dateUtils';
 import {
   Search, RefreshCw, ChevronLeft, ChevronRight, ShoppingCart, Truck, Globe,
   Package, Clock, CheckCircle, XCircle, AlertCircle, Filter, Trash2,
   Eye, Download, ChevronDown, ChevronUp, DollarSign, TrendingUp, AlertTriangle,
-  CreditCard, CheckSquare, Square, HandCoins, RotateCcw, Zap,
+  CreditCard, CheckSquare, Square, HandCoins, RotateCcw, Zap, Printer,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,6 +30,8 @@ import useOrgSales from '../../hooks/useOrgSales';
 import useBranchSales from '../../hooks/useBranchSales';
 import useBranchScope from '../../hooks/useBranchScope';
 import { useAppSelector } from '../../store/hooks';
+import { useStaff } from '../../hooks/useStaff';
+import useProduct from '../../hooks/useProduct';
 
 const ORDER_STATUS_OPTIONS = [
   { value: 'COMPLETED', label: 'Completed' },
@@ -198,7 +204,7 @@ const getStatusIcon = (status: string) => {
 const formatCurrency = (amount?: number | null) => {
   let value = Number(amount ?? 0);
   if (!Number.isFinite(value)) value = 0;
-  return `LKR ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${getCurrencyCode()} ${formatMoneyAmount(value)}`;
 };
 
 const formatDate = (iso: string) => {
@@ -263,11 +269,13 @@ const buildPageTabs = (current: number, total: number, edgeCount = 3): Array<num
 
 export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDeleteOrder, onViewOrder }: AllOrdersTabProps) {
   const { user } = useAppSelector((state) => state.auth);
+  const { printInvoice, downloadInvoice } = useSales();
+  const [invoiceOrder, setInvoiceOrder] = useState<{ saleId: string; label: string; action: InvoiceAction } | null>(null);
   const { courierSettings, fetchCourierSettings } = useCourier();
   const { ready: branchReady } = useBranchScope();
   const scopeReady = variant === 'admin' || branchReady;
   const staffOrderActionsBlocked =
-    SERVICE_INTEGRATIONS.courier && variant === 'branch' &&
+    variant === 'branch' &&
     isStaffCourierPermissionsLimited(courierSettings, user?.role?.name);
 
   useEffect(() => {
@@ -283,6 +291,18 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
   const syncCourierOrderTotals = variant === 'admin' ? orgSyncCourierTotals : undefined;
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [branchFilter, setBranchFilter] = useState('');
+  // Staff who created the order (Sale.soldById).
+  const [staffFilter, setStaffFilter] = useState('');
+  const [selectedProducts, setSelectedProducts] = useState<Array<{ id: string; name: string; code?: string }>>([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [productOptions, setProductOptions] = useState<Array<{ id: string; name: string; code?: string }>>([]);
+  const [productSearchOpen, setProductSearchOpen] = useState(false);
+  const [productSearchLoading, setProductSearchLoading] = useState(false);
+  const productSearchSeq = useRef(0);
+  const productSearchWrapRef = useRef<HTMLDivElement>(null);
+  const { getAllProducts } = useProduct();
+  const [staffOptions, setStaffOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const { getAllStaff } = useStaff();
 
   const [orders, setOrders] = useState<UnifiedOrder[]>([]);
   const [summary, setSummary] = useState<AllOrdersSummary>({
@@ -330,9 +350,9 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
   const [singlePayMethod, setSinglePayMethod] = useState('CASH');
   const [singlePaySubmitting, setSinglePaySubmitting] = useState(false);
 
-  // ─── stable ref to fetchOrders ─────────────────────────────────────────────
+  // ─── stable ref to fetchOrders (keep in sync so productIds filters work) ───
   const fetchOrdersRef = useRef(fetchOrders);
-  useEffect(() => { fetchOrdersRef.current = fetchOrders; }, []);
+  useEffect(() => { fetchOrdersRef.current = fetchOrders; }, [fetchOrders]);
 
   useEffect(() => {
     if (variant !== 'admin') return;
@@ -352,6 +372,26 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
     });
   }, [variant]);
 
+  // Staff list for the filter: whole org for admins (narrowed by the branch
+  // filter), the user's own branch for branch users.
+  useEffect(() => {
+    const locationId = variant === 'admin' ? branchFilter : (user?.locationId || '');
+    getAllStaff(1, 200, { isActive: true, ...(locationId ? { locationId } : {}) })
+      .then((response: any) => {
+        const list =
+          response?.staff ??
+          response?.data?.staff ??
+          (Array.isArray(response) ? response : []);
+        setStaffOptions(
+          list
+            .map((m: any) => ({ id: m.userId || m.user?.id, name: m.user?.name || 'Unnamed' }))
+            .filter((m: { id?: string }) => !!m.id)
+            .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)),
+        );
+      })
+      .catch(() => setStaffOptions([]));
+  }, [variant, branchFilter, user?.locationId, getAllStaff]);
+
   // ─── core loader ─────────────────────────────────────────────────────────
   const load = async (overrideStatus?: string) => {
     setLoading(true);
@@ -368,6 +408,10 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
       if (updatedAtFrom) filters.updatedAtFrom = updatedAtFrom;
       if (updatedAtTo) filters.updatedAtTo = updatedAtTo;
       if (branchFilter) filters.locationId = branchFilter;
+      if (staffFilter) filters.staffId = staffFilter;
+      if (selectedProducts.length > 0) {
+        filters.productIds = selectedProducts.map((p) => p.id).join(',');
+      }
 
       const res = await fetchOrdersRef.current(filters);
 
@@ -389,6 +433,23 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
     }
   };
 
+  // Stable key so product chip add/remove always reloads (array ref alone is fragile)
+  const selectedProductIdsKey = selectedProducts.map((p) => p.id).join(',');
+  const addSelectedProduct = (product: { id: string; name: string; code?: string }) => {
+    if (
+      selectedProducts.length >= 3 ||
+      selectedProducts.some((selected) => selected.id === product.id)
+    ) {
+      return;
+    }
+    setSelectedProducts((previous) => [...previous, product]);
+    setProductSearch('');
+    setProductOptions([]);
+    setProductSearchOpen(false);
+    setProductSearchLoading(false);
+    setPage(1);
+  };
+
   useEffect(() => {
     if (!scopeReady) return;
     // When switching to pending tab, force status='PENDING'
@@ -398,7 +459,63 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
     } else {
       load();
     }
-  }, [scopeReady, page, limit, search, orderTypeFilter, statusFilter, fardarStatusFilter, paymentMethodFilter, startDate, endDate, updatedAtFrom, updatedAtTo, activeTab, branchFilter]);
+  }, [scopeReady, page, limit, search, orderTypeFilter, statusFilter, fardarStatusFilter, paymentMethodFilter, startDate, endDate, updatedAtFrom, updatedAtTo, activeTab, branchFilter, staffFilter, selectedProductIdsKey]);
+
+  useEffect(() => {
+    const q = productSearch.trim();
+    if (q.length < 2) {
+      productSearchSeq.current += 1;
+      setProductOptions([]);
+      setProductSearchLoading(false);
+      return;
+    }
+    setProductSearchOpen(true);
+    setProductSearchLoading(true);
+    const seq = ++productSearchSeq.current;
+    const t = setTimeout(() => {
+      getAllProducts({ search: q, limit: 12, page: 1 })
+        .then((res: any) => {
+          if (seq !== productSearchSeq.current) return;
+          // /products returns { success, data: Product[], pagination }
+          const list = Array.isArray(res?.data)
+            ? res.data
+            : Array.isArray(res?.data?.data)
+              ? res.data.data
+              : res?.data?.products ?? res?.products ?? [];
+          const selectedIds = new Set(selectedProducts.map((p) => p.id));
+          setProductOptions(
+            (Array.isArray(list) ? list : [])
+              .map((p: any) => ({
+                id: p.id,
+                name: p.name || p.productCode || 'Product',
+                code: p.productCode || p.sku || '',
+              }))
+              .filter((p: { id?: string }) => !!p.id && !selectedIds.has(p.id as string)),
+          );
+        })
+        .catch(() => {
+          if (seq === productSearchSeq.current) setProductOptions([]);
+        })
+        .finally(() => {
+          if (seq === productSearchSeq.current) setProductSearchLoading(false);
+        });
+    }, 280);
+    return () => clearTimeout(t);
+  }, [productSearch, getAllProducts, selectedProductIdsKey]);
+
+  // Close product dropdown on outside click
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        productSearchWrapRef.current &&
+        !productSearchWrapRef.current.contains(event.target as Node)
+      ) {
+        setProductSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, []);
 
   // ─── manual refresh ────────────────────────────────────────────────────────
   const [refreshTick, setRefreshTick] = useState(0);
@@ -419,6 +536,11 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
   };
 
   const handleResetFilters = () => {
+    setSelectedProducts([]);
+    setProductSearch('');
+    setProductOptions([]);
+    setProductSearchOpen(false);
+    setProductSearchLoading(false);
     setSearchInput('');
     setSearch('');
     setOrderTypeFilter('');
@@ -430,6 +552,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
     setUpdatedAtFrom('');
     setUpdatedAtTo('');
     setBranchFilter('');
+    setStaffFilter('');
     setPage(1);
     setRefreshTick((t) => t + 1);
   };
@@ -716,6 +839,10 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
       if (updatedAtFrom) baseFilters.updatedAtFrom = updatedAtFrom;
       if (updatedAtTo) baseFilters.updatedAtTo = updatedAtTo;
       if (branchFilter) baseFilters.locationId = branchFilter;
+      if (staffFilter) baseFilters.staffId = staffFilter;
+      if (selectedProducts.length > 0) {
+        baseFilters.productIds = selectedProducts.map((p) => p.id).join(',');
+      }
 
       const EXPORT_PAGE_SIZE = 1000;
       const allRows: UnifiedOrder[] = [];
@@ -752,8 +879,8 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
 
       const headers = [
         'Order #', 'Type', 'Channel', 'Tracking #', 'Customer', 'Phone', 'Product', 'SKU', 'Item Qty',
-        'Item Unit Price (LKR)', 'Item Subtotal (LKR)',
-        'Order Total (LKR)', 'Paid (LKR)', 'Balance (LKR)', 'Status',
+        `Item Unit Price (${getCurrencyCode()})`, `Item Subtotal (${getCurrencyCode()})`,
+        `Order Total (${getCurrencyCode()})`, `Paid (${getCurrencyCode()})`, `Balance (${getCurrencyCode()})`, 'Status',
         'Payment Status', 'Payment Method', 'Location', 'Sold By', 'Created Date', 'Updated Date',
       ];
 
@@ -1020,8 +1147,8 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
       )}
 
       {/* ── Filters ───────────────────────────────────────────────────────── */}
-      <Card className="border-0 shadow-sm">
-        <CardContent className="p-4">
+      <Card className="relative z-30 border-0 shadow-sm overflow-visible">
+        <CardContent className="p-4 overflow-visible">
           <div className="flex flex-col sm:flex-row flex-wrap gap-3 items-end">
             {/* Search */}
             <div className="flex flex-1 gap-2 min-w-[200px]">
@@ -1050,6 +1177,19 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
                 ))}
               </select>
             )}
+
+            {/* Staff Filter   who created the order */}
+            <select
+              value={staffFilter}
+              onChange={(e) => handleFilterChange(setStaffFilter)(e.target.value)}
+              className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white min-w-[150px]"
+              title="Staff who created the order"
+            >
+              <option value="">All Staff</option>
+              {staffOptions.map((st) => (
+                <option key={st.id} value={st.id}>{st.name}</option>
+              ))}
+            </select>
 
             {/* Order Type Filter */}
 
@@ -1088,6 +1228,94 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
               <option value="MOBILE_MONEY">Mobile Money</option>
             </select>
 
+            {/* Product filter (max 3)  type to search, click or Add to apply */}
+            <div ref={productSearchWrapRef} className="relative z-[100] min-w-[240px] flex-1 basis-[240px]">
+              <div className="flex gap-1">
+                <Input
+                  value={productSearch}
+                  onChange={(e) => {
+                    setProductSearch(e.target.value);
+                    setProductSearchOpen(true);
+                  }}
+                  onFocus={() => {
+                    if (productSearch.trim().length >= 2 || productOptions.length > 0) {
+                      setProductSearchOpen(true);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && productOptions[0]) {
+                      e.preventDefault();
+                      addSelectedProduct(productOptions[0]);
+                    } else if (e.key === 'Escape') {
+                      setProductSearchOpen(false);
+                    }
+                  }}
+                  placeholder={selectedProducts.length >= 3 ? 'Max 3 products' : 'Search product name / SKU…'}
+                  disabled={selectedProducts.length >= 3}
+                  className="text-sm h-10"
+                  autoComplete="off"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={selectedProducts.length >= 3 || !productOptions[0]}
+                  onClick={() => productOptions[0] && addSelectedProduct(productOptions[0])}
+                  className="h-10 shrink-0"
+                  title="Add first match to filter"
+                >
+                  Add
+                </Button>
+              </div>
+              {productSearchOpen && productSearch.trim().length >= 2 && (
+                <div className="absolute left-0 right-0 z-[120] mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-xl max-h-56 overflow-auto">
+                  {productSearchLoading && productOptions.length === 0 ? (
+                    <div className="px-3 py-3 text-sm text-gray-500 flex items-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Searching…
+                    </div>
+                  ) : productOptions.length === 0 ? (
+                    <div className="px-3 py-3 text-sm text-gray-500">No products found</div>
+                  ) : (
+                    productOptions.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-orange-50"
+                        // preventDefault so input blur doesn't wipe options before click
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => addSelectedProduct({ id: p.id, name: p.name, code: p.code })}
+                      >
+                        <span className="font-medium">{p.name}</span>
+                        {p.code ? <span className="block text-xs text-gray-500">{p.code}</span> : null}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+              {selectedProducts.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {selectedProducts.map((p) => (
+                    <span
+                      key={p.id}
+                      className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full"
+                    >
+                      {p.name}
+                      <button
+                        type="button"
+                        className="text-slate-500 hover:text-red-600"
+                        onClick={() => {
+                          setSelectedProducts((prev) => prev.filter((x) => x.id !== p.id));
+                          setPage(1);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Created date range */}
             <div className="flex flex-wrap gap-2 items-center">
               <span className="text-xs text-gray-500 shrink-0">Created</span>
@@ -1121,7 +1349,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
 
             {/* Clear / Export */}
             <div className="flex gap-2">
-              {(search || orderTypeFilter || statusFilter || fardarStatusFilter || paymentMethodFilter || startDate || endDate || updatedAtFrom || updatedAtTo || branchFilter) && (
+              {(search || orderTypeFilter || statusFilter || fardarStatusFilter || paymentMethodFilter || startDate || endDate || updatedAtFrom || updatedAtTo || branchFilter || staffFilter || selectedProducts.length > 0) && (
                 <Button onClick={handleResetFilters} variant="ghost" size="sm" className="text-gray-500 shrink-0">
                   <Filter className="w-3 h-3 mr-1" /> Clear
                 </Button>
@@ -1308,6 +1536,16 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
                         {/* Actions */}
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-1">
+                            {saleId && (
+                              <>
+                                <button type="button" onClick={() => setInvoiceOrder({ saleId, label: order.orderNumber, action: 'print' })} title="Print bill" className="inline-flex items-center px-2 py-1 rounded text-blue-700 hover:bg-blue-50 border border-blue-200">
+                                  <Printer className="w-3 h-3" />
+                                </button>
+                                <button type="button" onClick={() => setInvoiceOrder({ saleId, label: order.orderNumber, action: 'download' })} title="Download bill" className="inline-flex items-center px-2 py-1 rounded text-purple-700 hover:bg-purple-50 border border-purple-200">
+                                  <Download className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
                             {!staffOrderActionsBlocked && saleId && (paidMismatch || canPay) && (
                               <button
                                 onClick={async () => {
@@ -1467,7 +1705,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
 
       {/* ── Details Modal ─────────────────────────────────────────────────── */}
       {detailsOrder && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setDetailsOrder(null)}>
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b">
               <div>
@@ -1497,7 +1735,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
               {detailsOrder.items && detailsOrder.items.length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-slate-500 mb-2">Items</p>
-                  <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <div className="border border-slate-200 rounded-lg overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50"><tr><th className="text-left px-3 py-2 text-slate-500 font-medium">Product</th><th className="text-right px-3 py-2 text-slate-500 font-medium">Qty</th><th className="text-right px-3 py-2 text-slate-500 font-medium">Unit</th><th className="text-right px-3 py-2 text-slate-500 font-medium">Total</th></tr></thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1627,6 +1865,17 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
           )}
         </DialogContent>
       </Dialog>
+      <SaleInvoiceFormatModal
+        isOpen={!!invoiceOrder}
+        onClose={() => setInvoiceOrder(null)}
+        action={invoiceOrder?.action || 'print'}
+        invoiceLabel={invoiceOrder?.label}
+        onConfirm={async format => {
+          if (!invoiceOrder) return;
+          if (invoiceOrder.action === 'print') await printInvoice(invoiceOrder.saleId, { format });
+          else await downloadInvoice(invoiceOrder.saleId, { format });
+        }}
+      />
     </div>
   );
 }

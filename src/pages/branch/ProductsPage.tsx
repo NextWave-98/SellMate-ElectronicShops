@@ -4,49 +4,59 @@ import { useNavigate, useParams } from 'react-router-dom';
 import type { Inventory } from '../../types/inventory.types';
 import { InventoryStatus } from '../../types/inventory.types';
 import { useAuth } from '../../context/AuthContext';
-import { useInventory, type InventoryItem } from '../../hooks/useInventory';
+import { useProduct, type ProductItem } from '../../hooks/useProduct';
 import useProductCategory from '../../hooks/useProductCategory';
 import { useAddonRequest, type CreateAddonRequestData } from '../../hooks/useAddonRequest';
 import { usePermissions } from '../../hooks/usePermissions';
 import { PERMISSIONS } from '../../store/types';
-import ProductFilters from '../../components/branch/products/ProductFilters';
+import ProductFilters, { type ProductCategoryOption } from '../../components/branch/products/ProductFilters';
 import ProductsTable from '../../components/branch/products/ProductsTable';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { RefreshCw, Package2, AlertTriangle, ShoppingCart, Plus, Undo2, X, Loader2, Printer } from 'lucide-react';
+import { RefreshCw, Package2, AlertTriangle, ShoppingCart, Plus, Undo2, X, Loader2, Printer, Upload, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import BarcodePrintModal, { type PrintProduct } from '../../components/common/BarcodePrintModal';
+import BulkUploadModal from '../../components/superadmin/stock/BulkUploadModal';
 
-// Helper function to transform InventoryItem to Inventory type
-const transformInventoryItem = (item: InventoryItem): Inventory => {
-  // Determine status based on quantity and stock levels
+/** Branch on-hand qty for this location; missing inventory row → 0 (still list the product). */
+const branchQuantity = (product: ProductItem, locationId: string): number => {
+  const loc = product.inventorySummary?.locations?.find((l) => l.locationId === locationId);
+  if (!loc) return 0;
+  return Number(loc.quantity) || 0;
+};
+
+const transformProductItem = (item: ProductItem, locationId: string): Inventory => {
+  const quantity = branchQuantity(item, locationId);
+  const minStockLevel = item.minStockLevel || 0;
+  const maxStockLevel = item.maxStockLevel || 0;
+
   const determineStatus = (): InventoryStatus => {
-    if (item.quantity === 0) return InventoryStatus.OUT_OF_STOCK;
-    if (item.minStockLevel && item.quantity <= item.minStockLevel) return InventoryStatus.LOW_STOCK;
-    if (item.maxStockLevel && item.quantity > item.maxStockLevel) return InventoryStatus.OVERSTOCKED;
+    if (quantity === 0) return InventoryStatus.OUT_OF_STOCK;
+    if (minStockLevel && quantity <= minStockLevel) return InventoryStatus.LOW_STOCK;
+    if (maxStockLevel && quantity > maxStockLevel) return InventoryStatus.OVERSTOCKED;
     return InventoryStatus.IN_STOCK;
   };
 
+  const unitPrice = parseFloat(String(item.unitPrice || 0));
+
   return {
     id: item.id,
-    productId: item.productId,
-    productName: item.product?.name || 'Unknown Product',
-    productCode: item.product?.productCode || item.product?.sku || 'N/A',
-    category: item.product?.category?.name || 'Uncategorized',
-    locationId: item.locationId,
-    shopName: item.location?.name || 'Unknown Branch',
-    branchCode: item.location?.locationCode || 'N/A',
-    quantity: item.quantity,
-    minStockLevel: (item.product as any)?.minStockLevel || item.minStockLevel || 0,
-    maxStockLevel: (item.product as any)?.maxStockLevel || item.maxStockLevel || 0,
-    unitPrice: parseFloat(String(item.product?.unitPrice || 0)),
-    totalValue: parseFloat(String(item.totalValue || 0)),
+    productId: item.id,
+    productName: item.name || 'Unknown Product',
+    productCode: item.productCode || item.sku || 'N/A',
+    category: item.category?.name || 'Uncategorized',
+    locationId,
+    shopName: '',
+    branchCode: 'N/A',
+    quantity,
+    minStockLevel,
+    maxStockLevel,
+    unitPrice,
+    totalValue: unitPrice * quantity,
     status: determineStatus(),
-    lastRestocked: item.lastRestocked || '',
+    lastRestocked: '',
     lastUpdated: item.updatedAt,
     supplier: '',
-    location: item.location,
   };
 };
 
@@ -57,19 +67,22 @@ export default function ProductsPage() {
   const { hasPermission } = usePermissions();
   const canCreateProduct = hasPermission(PERMISSIONS.PRODUCTS_CREATE);
   const canEditProduct = hasPermission(PERMISSIONS.PRODUCTS_UPDATE);
-  const { getAllInventory, getLowStockItems } = useInventory();
+  const canBulkUpload = canCreateProduct || canEditProduct;
+  const { getAllProducts, exportProducts } = useProduct();
+  const [exporting, setExporting] = useState(false);
   const { getAllCategories } = useProductCategory();
   const { createAddonRequest, loading: addonLoading } = useAddonRequest();
   const [products, setProducts] = useState<Inventory[]>([]);
   const [filteredProducts, setFilteredProducts] = useState<Inventory[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<ProductCategoryOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
 
   // Pagination state
   const [pagination, setPagination] = useState({
     page: 1,
-    limit: 10,
+    limit: 50,
     total: 0,
     totalPages: 0,
   });
@@ -105,30 +118,42 @@ export default function ProductsPage() {
     }
 
     try {
-      const response = await getAllInventory({
-        locationId: user.locationId,
-        sortBy: 'name',
-        sortOrder: 'asc',
+      // Catalog list (not inventory-only): products with no branch stock row still
+      // appear as qty 0 so staff can find and restock them.
+      const response = await getAllProducts({
         page,
         limit,
         search: search || undefined,
-        category: selectedCategory || undefined,
+        categoryId: selectedCategory || undefined,
+        isActive: true,
+        hasVariants: false,
+        sortBy: 'name',
+        sortOrder: 'asc',
       });
 
-      if (response?.data && (response.data as any).inventory) {
-        const inventoryItems = Array.isArray((response.data as any).inventory) ? (response.data as any).inventory : [];
-        const transformedProducts = inventoryItems.map(transformInventoryItem);
+      if (response?.data && Array.isArray(response.data)) {
+        const locationId = user.locationId;
+        const transformedProducts = (response.data as ProductItem[])
+          .filter((p) => !p.isService)
+          .map((p) => transformProductItem(p, locationId));
         setProducts(transformedProducts);
-        
-        // Handle pagination if present
-        if ((response.data as any).pagination) {
-          const pagData = (response.data as any).pagination;
+
+        const pagData = (response as { pagination?: { page?: number; limit?: number; total?: number; totalPages?: number } }).pagination;
+        if (pagData) {
           setPagination({
             page: pagData.page || page,
             limit: pagData.limit || limit,
             total: pagData.total || transformedProducts.length,
             totalPages: pagData.totalPages || 1,
           });
+        } else {
+          setPagination((prev) => ({
+            ...prev,
+            page,
+            limit,
+            total: transformedProducts.length,
+            totalPages: 1,
+          }));
         }
       }
     } catch (error) {
@@ -137,30 +162,31 @@ export default function ProductsPage() {
     } finally {
       setLoading(false);
     }
-  }, [getAllInventory, user?.locationId, pagination.page, pagination.limit, debouncedSearch, selectedCategory]);
+  }, [getAllProducts, user?.locationId, pagination.page, pagination.limit, debouncedSearch, selectedCategory]);
 
   const loadCategories = useCallback(async () => {
     try {
       const response = await getAllCategories();
       if (response?.data && Array.isArray(response.data)) {
-        const categoryNames = response.data.map((cat) => cat.name).sort();
-        setCategories(categoryNames);
+        const opts: ProductCategoryOption[] = response.data
+          .map((cat: { id: string; name: string }) => ({ id: cat.id, name: cat.name }))
+          .sort((a: ProductCategoryOption, b: ProductCategoryOption) => a.name.localeCompare(b.name));
+        setCategories(opts);
       }
     } catch (error) {
       console.error('Error loading categories:', error);
-      // Fallback to product categories if API fails
-      const uniqueCategories = Array.from(new Set(products.map((item) => item.category))).sort();
-      setCategories(uniqueCategories);
     }
-  }, [getAllCategories, products]);
+  }, [getAllCategories]);
 
-  // Search and category are filtered server-side so results cover the whole branch.
+  // Search and category are filtered server-side so results cover the whole catalog.
   const applyFilters = useCallback(() => {
     setFilteredProducts(products);
   }, [products]);
 
   const calculateStats = useCallback(() => {
-    const totalProducts = filteredProducts.length;
+    // Total from server pagination (all matching products). Status counts are for
+    // the current page only  same as before, but total is no longer page-sized.
+    const totalProducts = pagination.total || filteredProducts.length;
     const inStock = filteredProducts.filter((p) => p.status === InventoryStatus.IN_STOCK).length;
     const lowStock = filteredProducts.filter((p) => p.status === InventoryStatus.LOW_STOCK).length;
     const outOfStock = filteredProducts.filter(
@@ -175,7 +201,7 @@ export default function ProductsPage() {
       outOfStock,
       totalValue,
     });
-  }, [filteredProducts]);
+  }, [filteredProducts, pagination.total]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -191,12 +217,10 @@ export default function ProductsPage() {
 
   const handlePageChange = async (page: number) => {
     setPagination((prev) => ({ ...prev, page }));
-    // loadProducts will be triggered by useEffect watching pagination.page
   };
 
   const handleLimitChange = async (limit: number) => {
     setPagination((prev) => ({ ...prev, limit, page: 1 }));
-    // loadProducts will be triggered by useEffect watching pagination.limit
   };
 
   // Debounce search query → triggers server-side reload
@@ -242,7 +266,7 @@ export default function ProductsPage() {
     setSelectedCategory('');
   };
 
-  
+
   // Get selected product details for modal
   const getSelectedProductDetails = () => {
     if (selectedProducts.length === 0) return null;
@@ -272,10 +296,10 @@ export default function ProductsPage() {
 
     try {
       const response = await createAddonRequest(addonData);
-      
+
       if (response?.success) {
         toast.success('Addon request submitted successfully! Admin has been notified via SMS.');
-        
+
         // Reset modal state
         setShowAddonModal(false);
         setAddonRemark('');
@@ -315,7 +339,62 @@ export default function ProductsPage() {
             Manage your branch products and inventory
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {canBulkUpload && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                const link = document.createElement('a');
+                link.href = '/samples/phone_shop_products.xlsx';
+                link.download = 'sample_products.xlsx';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+              }}
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Sample Excel
+            </Button>
+          )}
+          {canBulkUpload && (
+            <Button
+              variant="outline"
+              onClick={() => setIsBulkUploadModalOpen(true)}
+            >
+              <Upload className="w-4 h-4 mr-2" />
+              Bulk Upload
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={exporting}
+            onClick={async () => {
+              setExporting(true);
+              try {
+                const response = await exportProducts();
+                if (!(response instanceof Blob)) {
+                  toast.error('Failed to export products');
+                  return;
+                }
+                const url = URL.createObjectURL(response);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `products-${new Date().toISOString().slice(0, 10)}.xlsx`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+                toast.success('Product export downloaded');
+              } catch {
+                toast.error('Failed to export products');
+              } finally {
+                setExporting(false);
+              }
+            }}
+          >
+            <Download className="w-4 h-4 mr-2" />
+            {exporting ? 'Exporting...' : 'Export Products'}
+          </Button>
           <Button
             variant="outline"
             onClick={handleRefresh}
@@ -397,7 +476,7 @@ export default function ProductsPage() {
           </div>
         </Card>
 
-        
+
       </div>
 
       {/* Filters */}
@@ -608,6 +687,17 @@ export default function ProductsPage() {
               productCode: p.productCode,
               unitPrice: p.unitPrice,
             }))}
+        />
+      )}
+
+      {canBulkUpload && (
+        <BulkUploadModal
+          isOpen={isBulkUploadModalOpen}
+          onClose={() => setIsBulkUploadModalOpen(false)}
+          onSuccess={() => {
+            setIsBulkUploadModalOpen(false);
+            void handleRefresh();
+          }}
         />
       )}
     </div>

@@ -9,7 +9,7 @@ interface UpdatePOStatusModalProps {
   onSuccess: () => void;
   purchaseOrder: {
     id: string;
-    orderNumber: string;
+    poNumber: string;
     status: string;
   } | null;
 }
@@ -79,12 +79,12 @@ export default function UpdatePOStatusModal({
   const currentStatusOption = statusOptions.find((s) => s.value === purchaseOrder.status);
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="glass-modal-header flex items-center justify-between">
           <div>
             <h2 className="text-xl font-semibold text-gray-900">Update Purchase Order Status</h2>
-            <p className="text-sm text-gray-600 mt-1">PO: {purchaseOrder.orderNumber}</p>
+            <p className="text-sm text-gray-600 mt-1">PO: {purchaseOrder.poNumber}</p>
           </div>
           <button type="button" onClick={handleClose} className="text-gray-400 hover:text-gray-600">
             <X className="w-6 h-6" />

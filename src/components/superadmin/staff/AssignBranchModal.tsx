@@ -72,7 +72,7 @@ export default function AssignBranchModal({
           : Promise.resolve(null),
       ]);
 
-      if (canAssignAllBranches && branchesRes?.data?.locations) {
+      if (canAssignAllBranches && branchesRes?.data && !Array.isArray(branchesRes.data)) {
         setBranches(branchesRes.data.locations.filter((b: Branch) => b.isActive));
       } else if (!canAssignAllBranches && Array.isArray(branchesRes?.data)) {
         setBranches(

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { Location } from '../../../types/location.types';
 
 interface ExtendedLocation extends Omit<Location, '_count'> {
-  city?: string;
+  city?: string | null;
   phone2?: string | null;
   phone3?: string | null;
   warehouseId?: string | null;

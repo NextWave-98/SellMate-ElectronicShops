@@ -12,6 +12,8 @@ export interface HeldCartSnapshot {
   };
   discountAmount?: string;
   discountType?: "FIXED" | "PERCENTAGE";
+  /** Second sequential % when org multiple-discounts is enabled. */
+  discountPercent2?: string;
   notes?: string;
   loyaltyRedeemInput?: string;
 }
@@ -26,6 +28,12 @@ export interface PosHeldCartRecord {
   cartJson: HeldCartSnapshot;
   createdAt: string;
   heldBy?: { id: string; name?: string; email?: string };
+}
+
+function isOk(res: { success?: boolean; status?: boolean; data?: unknown } | null) {
+  if (!res) return false;
+  if (res.success === true || res.status === true) return true;
+  return res.data != null;
 }
 
 const usePosHeldCart = () => {
@@ -50,34 +58,42 @@ const usePosHeldCart = () => {
       itemCount: number;
       totalAmount: number;
     }) => {
-      return fetchData({
+      const res = await fetchData({
         endpoint: "/pos/held-carts",
         method: "POST",
         data: payload,
-        silent: true,
+        silent: false,
+        successMessage: "Cart held — open Parked with Shift+P",
       });
+      if (!res) return { success: false, message: "Failed to hold cart", ok: false };
+      return { ...res, ok: isOk(res) };
     },
     [fetchData],
   );
 
   const getHeldCart = useCallback(
     async (id: string) => {
-      return fetchData({
+      const res = await fetchData({
         endpoint: `/pos/held-carts/${id}`,
         method: "GET",
         silent: true,
       });
+      if (!res) return { success: false, message: "Held cart not found", ok: false };
+      return { ...res, ok: isOk(res) };
     },
     [fetchData],
   );
 
   const discardHeldCart = useCallback(
     async (id: string) => {
-      return fetchData({
+      const res = await fetchData({
         endpoint: `/pos/held-carts/${id}`,
         method: "DELETE",
-        silent: true,
+        silent: false,
+        successMessage: "Held cart discarded",
       });
+      if (!res) return { success: false, message: "Failed to discard", ok: false };
+      return { ...res, ok: isOk(res) };
     },
     [fetchData],
   );

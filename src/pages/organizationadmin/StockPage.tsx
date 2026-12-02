@@ -342,15 +342,12 @@ export default function StockPage() {
     setExporting(true);
     try {
       const response = await productHook.exportProducts();
-      if (!response) {
+      if (!(response instanceof Blob)) {
         toast.error('Failed to export products');
         return;
       }
 
-      const blob = response instanceof Blob
-        ? response
-        : new Blob([response as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(response);
       const link = document.createElement('a');
       link.href = url;
       link.download = `products-${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -391,7 +388,7 @@ export default function StockPage() {
               onView={handleView}
               onEdit={canEditProduct ? handleEdit : undefined}
               onManageVariants={canEditProduct ? handleManageVariants : undefined}
-              placeholder="Quick search: name, SKU, barcode, brand, category, tags, variants..."
+              placeholder="Quick search: name, SKU, barcode, author, brand, category, tags, variants..."
             />
           </div>
         </div>
@@ -417,7 +414,7 @@ export default function StockPage() {
             className="bg-purple-600 hover:bg-purple-700"
           >
             <RefreshCw className="w-4 h-4 mr-2" />
-            Transfer Products
+            Transfer / Move Inventory
           </Button>
           {canCreateProduct && (
             <Button
@@ -465,14 +462,15 @@ export default function StockPage() {
           <Download className="w-4 h-4 mr-2" />
           {exporting ? 'Exporting...' : 'Export Products'}
         </Button>
-        <Button
-          onClick={() => setIsBulkUploadModalOpen(true)}
-          variant="outline"
-          disabled={!canCreateProduct}
-        >
-          <Upload className="w-4 h-4 mr-2" />
-          Bulk Upload
-        </Button>
+        {(canCreateProduct || canEditProduct) && (
+          <Button
+            onClick={() => setIsBulkUploadModalOpen(true)}
+            variant="outline"
+          >
+            <Upload className="w-4 h-4 mr-2" />
+            Bulk Upload
+          </Button>
+        )}
       </div>
 
       {/* Category Breakdown */}

@@ -1,5 +1,6 @@
 import { formatCurrency } from '@/utils/currency';
 import { Package, DollarSign, AlertTriangle, XCircle } from 'lucide-react';
+import { useCanViewProductCost } from '../../../hooks/useCanViewProductCost';
 
 interface StockStats {
   totalProducts: number;
@@ -16,6 +17,7 @@ interface StockStatsCardsProps {
 }
 
 export default function StockStatsCards({ stats }: StockStatsCardsProps) {
+  const canViewProductCost = useCanViewProductCost();
   const statCards = [
     {
       title: 'Total Products',
@@ -25,14 +27,18 @@ export default function StockStatsCards({ stats }: StockStatsCardsProps) {
       textColor: 'text-orange-600',
       bgLight: 'bg-orange-50',
     },
-    {
-      title: 'Total Cost Value',
-      value: `${formatCurrency(stats.totalValue)}`,
-      icon: DollarSign,
-      color: 'bg-green-500',
-      textColor: 'text-green-600',
-      bgLight: 'bg-green-50',
-    },
+    ...(canViewProductCost
+      ? [
+          {
+            title: 'Total Cost Value',
+            value: `${formatCurrency(stats.totalValue)}`,
+            icon: DollarSign,
+            color: 'bg-green-500',
+            textColor: 'text-green-600',
+            bgLight: 'bg-green-50',
+          },
+        ]
+      : []),
     {
       title: 'Total Retail Value',
       value: `${formatCurrency(stats.totalRetailValue ?? 0)}`,
