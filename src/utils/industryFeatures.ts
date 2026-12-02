@@ -30,6 +30,7 @@ export function industryAllowsFeature(
   industryType: IndustryType,
   feature: IndustryFeature
 ): boolean {
+  if (feature === 'retail' || feature === 'tradein') return false;
   if (industryType === 'GENERAL') return true;
 
   switch (feature) {
@@ -37,8 +38,6 @@ export function industryAllowsFeature(
     case 'parts':
     case 'warranty':
       return industryType === 'ELECTRONICS' || industryType === 'GARAGE';
-    case 'tradein':
-      return industryType === 'ELECTRONICS';
     case 'rental':
       return industryType === 'VEHICLE_RENTAL';
     case 'carwash':
@@ -54,18 +53,14 @@ export function industryAllowsFeature(
     case 'inventory':
       // Garages keep a spare-parts stock and issue it to job sheets
       return industryType === 'ELECTRONICS' || industryType === 'CLOTHING' || industryType === 'GARAGE';
-    case 'retail':
-      return industryType === 'ELECTRONICS' || industryType === 'CLOTHING';
     default:
       return true;
   }
 }
 
 export const INDUSTRY_TYPE_OPTIONS: { value: IndustryType; label: string }[] = [
-  { value: 'GENERAL', label: 'General Retail (all features)' },
-  { value: 'ELECTRONICS', label: 'Electronics / Gadget Shop' },
-  { value: 'CLOTHING', label: 'Clothing / Apparel' },
-  { value: 'VEHICLE_RENTAL', label: 'Vehicle Rental (Rent-a-Car)' },
+  { value: 'GENERAL', label: 'Rental, Garage & Service Center' },
+  { value: 'VEHICLE_RENTAL', label: 'Vehicle & Equipment Rental' },
+  { value: 'GARAGE', label: 'Garage / Service Center' },
   { value: 'CAR_WASH', label: 'Car Wash / Detailing' },
-  { value: 'GARAGE', label: 'Garage / Auto Workshop' },
 ];

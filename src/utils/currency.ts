@@ -43,3 +43,9 @@ export const formatChartCurrency = (value: number | undefined | null): string =>
   if (value == null || isNaN(value)) return 'LKR 0';
   return formatCurrency(value, { decimals: 0 });
 };
+
+/** Full salary amounts: never abbreviate paysheet values to millions. */
+export const formatMoneyAmount = (amount: number | string | null | undefined, decimals = 2): string => {
+ const value = Number(amount);
+ return (Number.isFinite(value) ? value : 0).toLocaleString('en-LK', { useGrouping: true, minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+};

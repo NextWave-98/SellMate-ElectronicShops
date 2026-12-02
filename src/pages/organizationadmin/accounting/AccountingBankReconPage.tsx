@@ -1,12 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw, Link2, Unlink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAccounting } from '../../../hooks/useAccounting';
+import { isMoneyAccount } from './shared';
 import { money, todayISO } from './shared';
+import { parseBankStatementCsv } from './bankStatementCsv';
+import type { StatementLine } from './bankStatementCsv';
 
 /** Minimal bank reconciliation: statement lines matched to cash/bank journal lines. */
 export default function AccountingBankReconPage() {
@@ -20,6 +23,8 @@ export default function AccountingBankReconPage() {
 
   const [accounts, setAccounts] = useState<any[]>([]);
   const [accountId, setAccountId] = useState('');
+  const selectedAccount = useRef(accountId);
+  selectedAccount.current = accountId;
   const [statements, setStatements] = useState<any[]>([]);
   const [unmatched, setUnmatched] = useState<any[]>([]);
   const [statementDate, setStatementDate] = useState(todayISO());
@@ -28,33 +33,31 @@ export default function AccountingBankReconPage() {
   const [lineDate, setLineDate] = useState(todayISO());
   const [lineDesc, setLineDesc] = useState('');
   const [lineAmount, setLineAmount] = useState('');
-  const [pendingLines, setPendingLines] = useState<any[]>([]);
+  const [pendingLines, setPendingLines] = useState<StatementLine[]>([]);
+  const [importError, setImportError] = useState('');
   const [selectedStmt, setSelectedStmt] = useState<any>(null);
 
-  const cashBank = accounts.filter(
-    (a) => a.type === 'ASSET' && (a.systemKey === 'CASH' || a.systemKey === 'BANK' || a.code === '1000' || a.code === '1010'),
-  );
+  const cashBank = accounts.filter(isMoneyAccount);
+  const expectedClosing = Math.round((Number(openingBalance || 0) + pendingLines.reduce((sum, line) => sum + line.amount, 0)) * 100) / 100;
 
   const loadAccounts = useCallback(async () => {
     const res = await listAccounts();
     const list = (res?.data as any) ?? [];
     setAccounts(list);
-    if (!accountId) {
-      const bank = list.find((a: any) => a.systemKey === 'BANK' || a.code === '1010');
-      if (bank) setAccountId(bank.id);
-    }
-  }, [listAccounts, accountId]);
+    const bank = list.find((a: any) => a.systemKey === 'BANK' || a.code === '1010');
+    setAccountId((current) => current || bank?.id || list.find(isMoneyAccount)?.id || '');
+  }, [listAccounts]);
 
   const loadStatements = useCallback(async () => {
     if (!accountId) return;
     const res = await listBankStatements(accountId);
-    setStatements((res?.data as any) ?? []);
+    if (selectedAccount.current === accountId) setStatements((res?.data as any) ?? []);
   }, [listBankStatements, accountId]);
 
   const loadUnmatched = useCallback(async () => {
     if (!accountId) return;
     const res = await unmatchedJournalLines(accountId);
-    setUnmatched((res?.data as any) ?? []);
+    if (selectedAccount.current === accountId) setUnmatched((res?.data as any) ?? []);
   }, [unmatchedJournalLines, accountId]);
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
@@ -88,11 +91,13 @@ export default function AccountingBankReconPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3 items-end">
         <div>
-          <Label>Cash / Bank account</Label>
+          <Label htmlFor="statement-account">Cash / Bank account</Label>
           <select
+            id="statement-account"
+            aria-label="Cash or bank account"
             className="block w-full min-w-[220px] h-9 rounded-md border border-input bg-background px-2 text-sm"
             value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
+            onChange={(e) => { setAccountId(e.target.value); setSelectedStmt(null); setStatements([]); setUnmatched([]); }}
           >
             <option value="">Select</option>
             {cashBank.map((a) => (
@@ -108,28 +113,46 @@ export default function AccountingBankReconPage() {
       <Card>
         <CardContent className="p-4 space-y-3">
           <p className="font-semibold text-sm text-orange-800">New statement</p>
+          <label className="grid gap-1 text-sm font-medium sm:max-w-sm">Import statement CSV
+            <Input type="file" accept=".csv,text/csv" onChange={async (event) => {
+              const input = event.currentTarget;
+              const file = input.files?.[0];
+              if (!file) return;
+              setImportError('');
+              try {
+                if (file.size > 1_000_000) throw new Error('Choose a CSV smaller than 1 MB.');
+                const lines = parseBankStatementCsv(await file.text());
+                setPendingLines(lines);
+                setStatementDate(lines.reduce((latest, line) => line.lineDate > latest ? line.lineDate : latest, lines[0].lineDate));
+              } catch (error) { setImportError(error instanceof Error ? error.message : 'Could not read this CSV.'); }
+              finally { input.value = ''; }
+            }} />
+          </label>
+          <p className="text-xs text-muted-foreground">CSV columns are Date, Description and Amount. Use YYYY-MM-DD dates, positive deposits and negative withdrawals.</p>
+          {importError && <p role="alert" className="text-sm text-red-700">{importError}</p>}
           <div className="grid sm:grid-cols-4 gap-2">
-            <div><Label>Statement date</Label><Input type="date" value={statementDate} onChange={(e) => setStatementDate(e.target.value)} /></div>
-            <div><Label>Opening</Label><Input type="number" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} /></div>
-            <div><Label>Closing</Label><Input type="number" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} /></div>
+            <div><Label htmlFor="statement-date">Statement date</Label><Input id="statement-date" type="date" value={statementDate} onChange={(e) => setStatementDate(e.target.value)} /></div>
+            <div><Label htmlFor="statement-opening">Opening</Label><Input id="statement-opening" type="number" step="0.01" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} /></div>
+            <div><Label htmlFor="statement-closing">Closing</Label><Input id="statement-closing" type="number" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} /></div>
           </div>
           <div className="grid sm:grid-cols-4 gap-2 items-end">
-            <div><Label>Line date</Label><Input type="date" value={lineDate} onChange={(e) => setLineDate(e.target.value)} /></div>
-            <div><Label>Description</Label><Input value={lineDesc} onChange={(e) => setLineDesc(e.target.value)} /></div>
-            <div><Label>Amount (+ in / − out)</Label><Input type="number" value={lineAmount} onChange={(e) => setLineAmount(e.target.value)} /></div>
+            <div><Label htmlFor="statement-line-date">Line date</Label><Input id="statement-line-date" type="date" value={lineDate} onChange={(e) => setLineDate(e.target.value)} /></div>
+            <div><Label htmlFor="statement-line-description">Description</Label><Input id="statement-line-description" value={lineDesc} onChange={(e) => setLineDesc(e.target.value)} /></div>
+            <div><Label htmlFor="statement-line-amount">Amount (+ in / − out)</Label><Input id="statement-line-amount" type="number" step="0.01" value={lineAmount} onChange={(e) => setLineAmount(e.target.value)} /></div>
             <Button variant="outline" onClick={addPendingLine}><Plus className="w-4 h-4 mr-1" /> Add line</Button>
           </div>
           {pendingLines.length > 0 && (
-            <ul className="text-sm space-y-1">
+            <ul className="max-h-64 overflow-auto text-sm space-y-1">
               {pendingLines.map((l, i) => (
                 <li key={i} className="flex justify-between border-b py-1">
                   <span>{l.lineDate} · {l.description || '—'}</span>
-                  <span>{money(l.amount)}</span>
+                  <span>{money(l.amount)} <button type="button" className="ml-2 text-xs underline" onClick={() => setPendingLines((lines) => lines.filter((_, index) => i !== index))}>Remove</button></span>
                 </li>
               ))}
             </ul>
           )}
-          <Button onClick={createStmt} disabled={!accountId || pendingLines.length === 0}>Create statement</Button>
+          {pendingLines.length > 0 && <p className="text-xs text-muted-foreground">{pendingLines.length} lines · Calculated closing balance {money(expectedClosing)}</p>}
+          <Button onClick={createStmt} disabled={!accountId || pendingLines.length === 0 || Number(closingBalance) !== expectedClosing}>Create statement</Button>
         </CardContent>
       </Card>
 
@@ -180,6 +203,7 @@ export default function AccountingBankReconPage() {
                       </Button>
                     ) : (
                       <select
+                        aria-label="Match statement line"
                         className="w-full h-8 rounded border px-2 text-xs"
                         defaultValue=""
                         onChange={async (e) => {
@@ -192,7 +216,7 @@ export default function AccountingBankReconPage() {
                         }}
                       >
                         <option value="">Match to journal line…</option>
-                        {unmatched.map((u) => (
+                        {unmatched.filter((candidate) => Number(candidate.signedAmount) === Number(line.amount)).map((u) => (
                           <option key={u.id} value={u.id}>
                             {u.entryDate} {u.entryNo} · {money(u.signedAmount)} · {u.memo || u.description || ''}
                           </option>

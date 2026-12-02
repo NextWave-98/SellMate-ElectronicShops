@@ -55,8 +55,11 @@ export default function SuperadminLayout() {
   // Get page title based on route
   const getPageTitle = () => {
     const path = location.pathname;
+    const serviceTitles: Record<string, string> = { rental: 'Rental Management', garage: 'Garage & Service Center', carwash: 'Car Wash & Detailing', appointments: 'Appointments', towing: 'Towing & Roadside', leave: 'Leave Management', attendance: 'Attendance', payroll: 'Payroll' };
+    const section = path.split('/')[2];
+    if (serviceTitles[section]) return serviceTitles[section];
 
-    if (path === '/superadmin' || path === '/superadmin/') {
+    if (path === '/superadmin' || path === '/superadmin/' || path === '/superadmin/dashboard') {
       return 'Dashboard Overview';
     } else if (path.startsWith('/superadmin/crm-tasks')) {
       return 'CRM Tasks';
@@ -96,7 +99,7 @@ export default function SuperadminLayout() {
       return 'Quick POS';
     }
 
-    return 'Super Admin Panel';
+    return 'Operations';
   };
 
   return (

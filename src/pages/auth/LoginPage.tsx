@@ -126,7 +126,7 @@ const LoginPage = () => {
 
   return (
     <AuthSplitLayout
-      badge="Electronics Retail Platform"
+      badge="Rental, Garage & Service Center"
       title="Welcome back"
       subtitle="Sign in to manage your business with Sell Mate"
     >

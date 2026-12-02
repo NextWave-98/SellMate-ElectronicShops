@@ -1,39 +1,8 @@
+import { branchServiceMenu } from '../../config/branchServiceNavigation';
+import { ServiceBrand } from '../../components/auth/ServiceBrand';
 /* eslint-disable react-hooks/exhaustive-deps */
 import { NavLink, useParams } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  ShoppingCart,
-  Package,
-  Activity,
-  TrendingUp,
-  Users,
-  Briefcase,
-  FileText,
-  PanelRightClose,
-  PanelRightOpen,
-  Shield,
-  RotateCcw,
-  PackagePlus,
-  CreditCard,
-  Truck,
-  Zap,
-  Store,
-  QrCode,
-  Wallet,
-  ShoppingBag,
-  Clock,
-  CalendarDays,
-  Globe,
-  ListChecks,
-  Wrench,
-  X,
-  BaggageClaim,
-  BookOpen,
-  Car,
-  Droplets,
-  Smartphone,
-  CircleHelp,
-} from 'lucide-react';
+import { TrendingUp, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { useMemo } from 'react';
 import { usePermissions } from '../../hooks/usePermissions';
 import useOrgFeatures from '../../hooks/useOrgFeatures';
@@ -67,46 +36,7 @@ const BranchSidebar = ({
   const { supplierOrdersEnabled, warrantyEnabled } = useOrgFeatures();
   const { industryType } = useBusinessContext();
 
-  const allMenuItems: MenuItemConfig[] = [
-    { id: 'dashboard',      name: 'Dashboard',      path: `/${branchCode}/dashboard`,      icon: LayoutDashboard },
-    { id: 'pos',            name: 'POS',             path: `/${branchCode}/pos`,            icon: Store,         section: 'sales' },
-    { id: 'quick-pos',      name: 'Quick POS',       path: `/${branchCode}/quick-pos`,      icon: Zap,           section: 'sales' },
-    { id: 'cash-drawer',    name: 'Cash Drawer',     path: `/${branchCode}/cash-drawer`,    icon: Wallet,        section: 'sales' },
-    { id: 'advance-payments', name: 'Advance Payments', path: `/${branchCode}/advance-payments`, icon: CreditCard,    section: 'sales' },
-    { id: 'sales',          name: 'Branch Sales',       path: `/${branchCode}/sales`,          icon: ShoppingCart,  section: 'sales' },
-    { id: 'orders',         name: 'Orders',          path: `/${branchCode}/orders`,         icon: ShoppingBag,   section: 'sales' },
-    { id: 'courier',        name: 'Courier Sales',   path: `/${branchCode}/courier`,        icon: Truck,         section: 'sales' },
-    { id: 'products',       name: 'Products',        path: `/${branchCode}/products`,       icon: Package },
-    { id: 'stock-dashboard', name: 'Stock Dashboard', path: `/${branchCode}/stock/dashboard`, icon: Activity },
-    { id: 'product-usage',  name: 'Product Usage',   path: `/${branchCode}/product-usage`,  icon: BookOpen },
-     { id: 'returns',        name: 'Returns',         path: `/${branchCode}/returns`,        icon: RotateCcw },
-    { id: 'barcodes',       name: 'Barcode Generator', path: `/${branchCode}/barcodes`,      icon: QrCode },
-    { id: 'addon-requests', name: 'Addon Requests',  path: `/${branchCode}/addon-requests`, icon: PackagePlus },
-    { id: 'customers',      name: 'Customers',       path: `/${branchCode}/customers`,      icon: Users },
-    { id: 'jobsheets',      name: 'Job Sheets',      path: `/${branchCode}/jobsheets`,      icon: FileText },
-    { id: 'sale-jobs',      name: 'Sale Jobs',       path: `/${branchCode}/sale-jobs`,      icon: Briefcase },
-    { id: 'parts',          name: 'Parts & Stock',   path: `/${branchCode}/parts`,          icon: Wrench },
-    { id: 'warranty',       name: 'Warranty',        path: `/${branchCode}/warranty`,       icon: Shield },
-    { id: 'installments',   name: 'Installments',    path: `/${branchCode}/installments`,   icon: CreditCard },
-    { id: 'woocommerce-orders', name: 'WooCommerce Orders', path: `/${branchCode}/woocommerce/orders`, icon: ShoppingBag },
-    { id: 'attendance',          name: 'My Attendance',      path: `/${branchCode}/attendance`,            icon: Clock },
-    { id: 'suppliers',           name: 'Supplier Orders',    path: `/${branchCode}/suppliers/management`,  icon: BaggageClaim },
-    // New verticals (industry-gated)
-    { id: 'rental',    name: 'Vehicle Rental',     path: `/${branchCode}/rental`,    icon: Car },
-    { id: 'carwash',   name: 'Car Wash',           path: `/${branchCode}/carwash`,   icon: Droplets },
-    { id: 'garage',    name: 'Garage',             path: `/${branchCode}/garage`,    icon: Wrench },
-    { id: 'trade-ins', name: 'Trade-In / Buyback', path: `/${branchCode}/trade-ins`, icon: Smartphone },
-    { id: 'appointments', name: 'Appointments', path: `/${branchCode}/appointments`, icon: CalendarDays },
-    { id: 'towing', name: 'Towing / Roadside', path: `/${branchCode}/towing`, icon: Truck },
-    { id: 'accounting', name: 'Accounting', path: `/${branchCode}/accounting`, icon: BookOpen },
-    { id: 'website', name: 'Website / CMS', path: `/${branchCode}/website`, icon: Globe },
-    { id: 'website-orders', name: 'Website Orders', path: `/${branchCode}/website-orders`, icon: ShoppingBag },
-    { id: 'crm-tasks', name: 'CRM Tasks', path: `/${branchCode}/crm-tasks`, icon: ListChecks },
-    { id: 'leads', name: 'Leads', path: `/${branchCode}/leads`, icon: Users },
-    { id: 'my-activity', name: 'My Activity', path: `/${branchCode}/my-activity`, icon: Activity },
-    { id: 'my-scorecard', name: 'My Scorecard', path: `/${branchCode}/my-scorecard`, icon: TrendingUp },
-    { id: 'system-usage', name: 'System Usage', path: `/${branchCode}/system-usage`, icon: CircleHelp },
-  ];
+  const allMenuItems: MenuItemConfig[] = branchServiceMenu(branchCode ?? '');
 
   const menuItems = useMemo(() => {
     // Fail-closed: missing config hides the item. SuperAdmin bypass only (matches PermissionRoute).
@@ -187,7 +117,7 @@ const BranchSidebar = ({
       <div className="h-14 flex items-center px-3 border-b border-white/40 flex-shrink-0 gap-2">
         {showExpanded && (
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-widest pl-1 flex-1 min-w-0 truncate">
-            Menu
+            <ServiceBrand className="w-32" />
           </span>
         )}
 

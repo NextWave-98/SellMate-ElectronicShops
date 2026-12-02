@@ -3,7 +3,7 @@
  * Centralized configuration for sidebar items, routes, and button permissions
  */
 
-import { PERMISSIONS } from '../store/types';
+import { LEAVE_MANAGEMENT_PERMISSIONS, PERMISSIONS } from '../store/types';
 
 /**
  * Sidebar Menu Permission Configuration
@@ -23,459 +23,62 @@ export interface SidebarPermissionConfig {
  * SuperAdmin Sidebar Permission Configuration
  */
 export const SUPERADMIN_SIDEBAR_PERMISSIONS: SidebarPermissionConfig[] = [
-  {
-    id: 'dashboard',
-    // Dashboard is accessible to all authenticated admin users
-  },
-  {
-    id: 'system-usage',
-    // Help guide   all authenticated admin users
-  },
-  {
-    id: 'shops',
-    requiredModule: 'locations',
-  },
-  {
-    id: 'staff',
-    requiredModule: 'users',
-  },
-  {
-    id: 'staff-skills',
-    requiredModule: 'staff',
-  },
-  {
-    id: 'roles',
-    requiredModule: 'roles',
-  },
-  {
-    id: 'suppliers',
-    requiredPermissions: [
-      PERMISSIONS.SUPPLIERS_READ,
-      PERMISSIONS.SUPPLIERS_CREATE,
-      PERMISSIONS.PURCHASEORDERS_READ,
-      PERMISSIONS.PURCHASEORDERS_CREATE,
-    ],
-    requireAnyPermission: true,
-  },
-  {
-    id: 'goods-receipts',
-    requiredModule: 'goodsreceipts',
-  },
-  {
-    id: 'transfers',
-    requiredModule: 'stock-transfers',
-  },
-  {
-    id: 'addon-requests',
-    requiredPermission: PERMISSIONS.PRODUCTS_READ,
-  },
-  {
-    id: 'quick-pos',
-    requiredPermission: PERMISSIONS.SALES_CREATE,
-  },
-  {
-    id: 'cash-drawer',
-    requiredPermission: PERMISSIONS.SALES_READ,
-  },
-  {
-    id: 'advance-payments',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'orders',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'product-usage',
-    requiredModule: 'inventory',
-  },
-  {
-    id: 'serials',
-    requiredModule: 'inventory',
-  },
-  {
-    id: 'stock',
-    requiredModule: 'products',
-    children: [
-      {
-        id: 'product',
-        requiredModule: 'products',
-      },
-      {
-        id: 'stock-dashboard',
-        requiredPermission: PERMISSIONS.INVENTORY_READ,
-      },
-      {
-        id: 'barcodes',
-        requiredModule: 'products',
-      },
-      {
-        id: 'inventory',
-        requiredModule: 'inventory',
-      },
-      {
-        id: 'categories',
-        requiredModule: 'productcategories',
-      },
-      {
-        id: 'discounts',
-        requiredModule: 'products',
-      },
-      {
-        // Visible whenever Products/Discounts are (same stock admin surface).
-        // freeoffers.* still exists for org grants; UI gate matches discounts.
-        id: 'free-offers',
-        requiredModule: 'products',
-      },
-    ],
-  },
-  {
-    id: 'sales',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'jobsheets',
-    requiredModule: 'jobsheets',
-  },
-  {
-    id: 'sale-jobs',
-    requiredModule: 'salejobs',
-  },
-  {
-    id: 'parts',
-    requiredModule: 'parts',
-  },
-  {
-    id: 'payments',
-    requiredModule: 'payments',
-  },
-  {
-    id: 'invoices',
-    requiredModule: 'invoices',
-  },
-  {
-    id: 'customer',
-    requiredModule: 'customers',
-  },
-  {
-    id: 'crm-tasks',
-    requiredModule: 'crm',
-  },
-  {
-    id: 'trade-ins',
-    requiredModule: 'tradein',
-    children: [
-      { id: 'trade-ins-list', requiredModule: 'tradein' },
-      { id: 'trade-ins-rules', requiredModule: 'tradein' },
-    ],
-  },
-  {
-    id: 'warranty',
-    requiredModule: 'warranty',
-  },
-  {
-    id: 'returns',
-    requiredModule: 'productreturns',
-  },
-  {
-    id: 'installments',
-    requiredModule: 'installments',
-  },
-  {
-    id: 'courier',
-    requiredModule: 'couriers',
-    children: [
-      { id: 'courier-services', requiredModule: 'couriers' },
-      { id: 'shipment-tracking', requiredModule: 'couriers' },
-    ],
-  },
-  {
-    id: 'website-orders',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'website',
-    requiredModule: 'cms',
-    children: [
-      { id: 'website-settings', requiredModule: 'cms' },
-      { id: 'website-pages', requiredModule: 'cms' },
-      { id: 'website-blog', requiredModule: 'cms' },
-      { id: 'website-testimonials', requiredModule: 'cms' },
-    ],
-  },
-  {
-    // Hidden when courier access is missing (same gate as Courier sidebar)
-    id: 'woocommerce',
-    requiredModule: 'couriers',
-    children: [
-      { id: 'woocommerce-settings', requiredModule: 'couriers' },
-      { id: 'woocommerce-orders', requiredModule: 'couriers' },
-    ],
-  },
-  {
-    id: 'reports',
-    requiredPermissions: [PERMISSIONS.REPORTS_VIEW, PERMISSIONS.REPORTS_EXPORT],
-    requireAnyPermission: true,
-  },
-  {
-    id: 'accounting',
-    requiredModule: 'accounting',
-    children: [
-      {
-        id: 'accounting-accounts',
-        requiredModule: 'accounting',
-      },
-      {
-        id: 'accounting-journals',
-        requiredModule: 'accounting',
-      },
-      {
-        id: 'accounting-reports',
-        requiredModule: 'accounting',
-      },
-    ],
-  },
-  {
-    id: 'activity-logs',
-    requiredPermission: PERMISSIONS.ACTIVITYLOGS_READ,
-  },
-  {
-    id: 'notifications',
-    requiredModule: 'notifications',
-  },
-  {
-    id: 'communication',
-    children: [
-      { id: 'communication-settings', requiredModule: 'communication' },
-      { id: 'notification-settings', requiredPermission: PERMISSIONS.NOTIFICATIONS_MANAGE },
-    ],
-  },
-  {
-    id: 'whatsapp',
-    children: [
-      {
-        id: 'whatsapp-settings',
-        requiredPermissions: [PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'whatsapp-ai',
-        requiredPermissions: [PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'whatsapp-inbox',
-        requiredPermissions: [PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'whatsapp-orders',
-        requiredPermissions: [PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW],
-        requireAnyPermission: true,
-      },
-    ],
-  },
-  {
-    id: 'lead-forms-group',
-    requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-    requireAnyPermission: true,
-    children: [
-      {
-        id: 'facebook-leads',
-        requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'lead-forms',
-        requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'facebook-leads-settings',
-        requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-        requireAnyPermission: true,
-      },
-    ],
-  },
-  {
-    id: 'ai-analytics',
-    requiredModule: 'aianalytics',
-  },
-  {
-    id: 'attendance',
-    requiredModule: 'attendance',
-  },
-  {
-    id: 'payroll',
-    requiredModule: 'payroll',
-  },
-  {
-    id: 'pos-settings',
-    // Always visible to authenticated admin users
-  },
-  {
-    id: 'subscription-checkout',
-    requiredPermission: PERMISSIONS.SETTINGS_READ,
-  },
+  { id: 'website', requiredModule: 'cms' },
+  { id: 'dashboard' },
+  { id: 'profile' },
+  { id: 'rental', requiredModule: 'rental' },
+  { id: 'garage', requiredModule: 'garage' },
+  { id: 'carwash', requiredModule: 'carwash' },
+  { id: 'appointments', requiredModule: 'appointment' },
+  { id: 'towing', requiredModule: 'towing' },
+  { id: 'jobsheets', requiredModule: 'jobsheets' },
+  { id: 'parts', requiredModule: 'parts' },
+  { id: 'accounting', requiredModule: 'accounting' },
+  { id: 'crm-tasks', requiredModule: 'crm' },
+
+  { id: 'shops', requiredModule: 'locations' },
+  { id: 'customer', requiredModule: 'customers' },
+  { id: 'staff', requiredModule: 'users' },
+  { id: 'staff-skills', requiredModule: 'staff' },
+  { id: 'attendance', requiredModule: 'attendance' },
+  { id: 'leave', requiredPermissions: LEAVE_MANAGEMENT_PERMISSIONS, requireAnyPermission: true },
+  { id: 'payroll', requiredModule: 'payroll' },
+  { id: 'roles', requiredModule: 'roles' },
+  { id: 'stock', requiredModule: 'products' },
+  { id: 'inventory', requiredModule: 'inventory' },
+  { id: 'suppliers', requiredPermissions: [PERMISSIONS.SUPPLIERS_READ, PERMISSIONS.SUPPLIERS_CREATE, PERMISSIONS.PURCHASEORDERS_READ, PERMISSIONS.PURCHASEORDERS_CREATE], requireAnyPermission: true },
+  { id: 'goods-receipts', requiredModule: 'goodsreceipts' },
+  { id: 'transfers', requiredModule: 'inventory' },
+  { id: 'payments', requiredModule: 'payments' },
+  { id: 'invoices', requiredModule: 'invoices' },
+  { id: 'notifications', requiredModule: 'notifications' },
+  { id: 'communication-settings', requiredPermission: PERMISSIONS.SETTINGS_READ },
+  { id: 'whatsapp-settings', requiredModule: 'whatsapp' },
+  { id: 'whatsapp-inbox', requiredModule: 'whatsapp' },
 ];
 
 /**
  * Branch Sidebar Permission Configuration
  */
 export const BRANCH_SIDEBAR_PERMISSIONS: SidebarPermissionConfig[] = [
-  {
-    id: 'quick-pos',
-    requiredPermission: PERMISSIONS.SALES_CREATE,
-  },
-  {
-    id: 'cash-drawer',
-    requiredPermission: PERMISSIONS.SALES_CREATE,
-  },
-  {
-    id: 'advance-payments',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'orders',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'barcodes',
-    requiredPermission: PERMISSIONS.PRODUCTS_READ,
-  },
-  {
-    id: 'dashboard',
-    // Dashboard is accessible to all authenticated branch users
-  },
-  {
-    id: 'system-usage',
-    // Help guide   all authenticated branch users
-  },
-  {
-    id: 'pos',
-    requiredPermission: PERMISSIONS.SALES_CREATE,
-  },
-  {
-    id: 'products',
-    requiredModule: 'products',
-  },
-  {
-    id: 'stock-dashboard',
-    requiredPermission: PERMISSIONS.INVENTORY_READ,
-  },
-  {
-    id: 'product-usage',
-    requiredModule: 'inventory',
-  },
-  {
-    id: 'serials',
-    requiredModule: 'inventory',
-  },
-  {
-    id: 'addon-requests',
-    requiredPermission: PERMISSIONS.PRODUCTS_READ,
-  },
-  {
-    id: 'sales',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'customers',
-    requiredModule: 'customers',
-  },
-  {
-    id: 'crm-tasks',
-    requiredModule: 'crm',
-  },
-  {
-    id: 'trade-ins',
-    requiredModule: 'tradein',
-  },
-  {
-    id: 'jobsheets',
-    requiredModule: 'jobsheets',
-  },
-  {
-    id: 'sale-jobs',
-    requiredModule: 'salejobs',
-  },
-  {
-    id: 'parts',
-    requiredModule: 'parts',
-  },
-  {
-    id: 'returns',
-    requiredModule: 'productreturns',
-  },
-  {
-    id: 'warranty',
-    requiredModule: 'warranty',
-  },
-  {
-    id: 'installments',
-    requiredPermission: PERMISSIONS.INSTALLMENTS_READ,
-  },
-  {
-    id: 'courier',
-    requiredModule: 'couriers',
-  },
-  {
-    // Hidden when courier access is missing (same gate as Courier sidebar)
-    id: 'woocommerce-orders',
-    requiredModule: 'couriers',
-  },
-  {
-    id: 'website',
-    requiredModule: 'cms',
-  },
-  {
-    id: 'website-orders',
-    requiredModule: 'sales',
-  },
-  {
-    id: 'lead-forms-group',
-    requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-    requireAnyPermission: true,
-    children: [
-      {
-        id: 'facebook-leads',
-        requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'lead-forms',
-        requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-        requireAnyPermission: true,
-      },
-      {
-        id: 'facebook-leads-settings',
-        requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
-        requireAnyPermission: true,
-      },
-    ],
-  },
-  {
-    id: 'attendance',
-    // Accessible to all authenticated branch staff
-  },
-  {
-    id: 'staff-reports',
-    // Branch-scoped staff / product success report   all branch users
-  },
-  {
-    id: 'suppliers',
-    requiredPermissions: [
-      PERMISSIONS.SUPPLIERS_READ,
-      PERMISSIONS.SUPPLIERS_CREATE,
-      PERMISSIONS.PURCHASEORDERS_READ,
-      PERMISSIONS.PURCHASEORDERS_CREATE,
-    ],
-    requireAnyPermission: true,
-  },
-  {
-    id: 'accounting',
-    requiredModule: 'accounting',
-  },
+  { id: 'dashboard' },
+  { id: 'profile' },
+  { id: 'rental', requiredModule: 'rental' },
+  { id: 'garage', requiredModule: 'garage' },
+  { id: 'carwash', requiredModule: 'carwash' },
+  { id: 'appointments', requiredModule: 'appointment' },
+  { id: 'towing', requiredModule: 'towing' },
+  { id: 'jobsheets', requiredModule: 'jobsheets' },
+  { id: 'parts', requiredModule: 'parts' },
+  { id: 'accounting', requiredModule: 'accounting' },
+  { id: 'crm-tasks', requiredModule: 'crm' },
+
+  { id: 'customers', requiredModule: 'customers' },
+  { id: 'products', requiredModule: 'products' },
+  { id: 'suppliers', requiredPermissions: [PERMISSIONS.SUPPLIERS_READ, PERMISSIONS.SUPPLIERS_CREATE, PERMISSIONS.PURCHASEORDERS_READ, PERMISSIONS.PURCHASEORDERS_CREATE], requireAnyPermission: true },
+  { id: 'attendance' },
+  { id: 'leave', requiredModule: 'leave' },
+  { id: 'leave-manage', requiredPermissions: LEAVE_MANAGEMENT_PERMISSIONS, requireAnyPermission: true },
 ];
 
 /**
@@ -507,24 +110,24 @@ export const SUPERADMIN_ROUTE_PERMISSIONS: RoutePermissionConfig[] = [
     PERMISSIONS.PURCHASEORDERS_CREATE,
   ], requireAnyPermission: true },
   { path: '/superadmin/goods-receipts', requiredModule: 'goods-receipts' },
-  { path: '/superadmin/addon-requests', requiredPermission: PERMISSIONS.PRODUCTS_READ },
+
   { path: '/superadmin/stock/management', requiredModule: 'products' },
   { path: '/superadmin/stock/dashboard', requiredPermission: PERMISSIONS.INVENTORY_READ },
   { path: '/superadmin/inventory/monitor', requiredModule: 'inventory' },
   { path: '/superadmin/categories/management', requiredModule: 'categories' },
-  { path: '/superadmin/discounts', requiredModule: 'products' },
-  { path: '/superadmin/free-offers', requiredModule: 'products' },
-  { path: '/superadmin/sales/monitor', requiredModule: 'sales' },
-  { path: '/superadmin/cash-drawer', requiredPermission: PERMISSIONS.SALES_READ },
+
+
+
+
   { path: '/superadmin/job-sheets/monitor', requiredModule: 'jobsheets' },
   { path: '/superadmin/parts/management', requiredModule: 'parts' },
   { path: '/superadmin/payments/management', requiredModule: 'payments' },
   { path: '/superadmin/invoices', requiredModule: 'invoices' },
   { path: '/superadmin/customers/management', requiredModule: 'customers' },
   { path: '/superadmin/warranty/management', requiredModule: 'warranty' },
-  { path: '/superadmin/returns', requiredModule: 'returns' },
-  { path: '/superadmin/courier/management', requiredModule: 'courier' },
-  { path: '/superadmin/reports', requiredPermissions: [PERMISSIONS.REPORTS_VIEW], requireAnyPermission: true },
+
+
+
   { path: '/superadmin/ai-analytics', requiredModule: 'aianalytics' },
   { path: '/superadmin/notifications/dashboard', requiredModule: 'notifications' },
   { path: '/superadmin/notifications/settings', requiredPermission: PERMISSIONS.NOTIFICATIONS_MANAGE },
@@ -544,11 +147,7 @@ export const SUPERADMIN_ROUTE_PERMISSIONS: RoutePermissionConfig[] = [
     requiredPermissions: [PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW],
     requireAnyPermission: true,
   },
-  {
-    path: '/superadmin/communication/whatsapp/orders',
-    requiredPermissions: [PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW],
-    requireAnyPermission: true,
-  },
+
   {
     path: '/superadmin/facebook-leads',
     requiredPermissions: [PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE],
@@ -575,19 +174,19 @@ export const BRANCH_ROUTE_PERMISSIONS: RoutePermissionConfig[] = [
   { path: '/:branchCode/system-usage' }, // Help guide   all branch users
   { path: '/:branchCode/pos', requiredPermission: PERMISSIONS.SALES_CREATE },
   { path: '/:branchCode/quick-pos', requiredPermission: PERMISSIONS.SALES_CREATE },
-  { path: '/:branchCode/cash-drawer', requiredPermission: PERMISSIONS.SALES_CREATE },
+
   { path: '/:branchCode/advance-payments', requiredPermission: PERMISSIONS.PAYMENTS_READ },
   { path: '/:branchCode/orders', requiredModule: 'sales' },
   { path: '/:branchCode/barcodes', requiredPermission: PERMISSIONS.PRODUCTS_READ },
   { path: '/:branchCode/products', requiredModule: 'products' },
   { path: '/:branchCode/stock/dashboard', requiredPermission: PERMISSIONS.INVENTORY_READ },
   { path: '/:branchCode/product-usage', requiredModule: 'inventory' },
-  { path: '/:branchCode/addon-requests', requiredPermission: PERMISSIONS.PRODUCTS_READ },
-  { path: '/:branchCode/sales', requiredModule: 'sales' },
+
+
   { path: '/:branchCode/customers', requiredModule: 'customers' },
   { path: '/:branchCode/jobsheets', requiredModule: 'jobsheets' },
   { path: '/:branchCode/parts', requiredModule: 'parts' },
-  { path: '/:branchCode/returns', requiredModule: 'returns' },
+
   { path: '/:branchCode/warranty', requiredModule: 'warranty' },
   { path: '/:branchCode/installments', requiredPermission: PERMISSIONS.INSTALLMENTS_READ },
   { path: '/:branchCode/installments/create', requiredPermission: PERMISSIONS.INSTALLMENTS_CREATE },

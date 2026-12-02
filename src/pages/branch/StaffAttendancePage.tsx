@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import useFetch from '../../hooks/useFetch';
 import { FaceCaptureModal } from '@/components/attendance/FaceCaptureModal';
 import { PinFallbackModal } from '@/components/attendance/PinFallbackModal';
+import { OnLeaveTodayBanner } from '@/components/leave/OnLeaveTodayBanner';
 import {
   createChallenge,
   getBiometricPolicy,
@@ -59,7 +60,6 @@ function CopyDeviceId({ value }: { value: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // fallback
       const ta = document.createElement('textarea');
       ta.value = value;
       document.body.appendChild(ta);
@@ -83,11 +83,12 @@ function CopyDeviceId({ value }: { value: string }) {
 }
 
 export default function StaffAttendancePage() {
-  const todayApi = useFetch();
-  const historyApi = useFetch();
+  const todayApi = useFetch<TodayStatus>();
+  const historyApi = useFetch<{ data: AttendanceLog[] }>();
   const checkInApi = useFetch();
   const checkOutApi = useFetch();
-  const devicesApi = useFetch();
+  const devicesApi = useFetch<Device[]>();
+  const registerDeviceApi = useFetch();
   const correctionApi = useFetch();
 
   const deviceFingerprint = getOrCreateDeviceId();
@@ -97,8 +98,8 @@ export default function StaffAttendancePage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [registeringDevice, setRegisteringDevice] = useState(false);
 
-  // Correction request modal
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AttendanceLog | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
@@ -166,9 +167,35 @@ export default function StaffAttendancePage() {
     }
   };
 
+  const handleRegisterThisDevice = async () => {
+    setRegisteringDevice(true);
+    const res = await registerDeviceApi.execute('/attendance/my/devices/register', {
+      method: 'POST',
+      data: {
+        deviceName: navigator.platform || 'Browser device',
+        deviceFingerprint,
+        userAgent: navigator.userAgent?.slice(0, 500),
+      },
+    });
+    setRegisteringDevice(false);
+    if (res?.success !== false) {
+      toast.success('This device is now registered for attendance');
+      await fetchAll();
+    }
+  };
+
   const handleCheckIn = async () => {
     if (!isDeviceRegistered) {
-      toast.error('This device is not registered. Please register it first.');
+      toast.error(
+        'This device is not registered yet. Tap “Register this device” below, then try Day In again.',
+        { duration: 6000 },
+      );
+      return;
+    }
+    if (biometricPolicy?.enabled && biometricPolicy.enforceCheckIn && biometricPolicy.faceEnrolled === false) {
+      toast.error('Face verification is required but your face is not enrolled yet. Ask your administrator to enroll you.', {
+        duration: 6000,
+      });
       return;
     }
     const useFace = biometricPolicy?.enabled && biometricPolicy.enforceCheckIn;
@@ -272,7 +299,6 @@ export default function StaffAttendancePage() {
     }
   };
 
-
   const formatTime = (dt: string | null) => {
     if (!dt) return ' ';
     return new Date(dt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -290,7 +316,8 @@ export default function StaffAttendancePage() {
         </Button>
       </div>
 
-      {/* Today's Status Card */}
+      <OnLeaveTodayBanner />
+
       <Card className={`border-2 ${checkedIn ? 'border-green-400' : checkedOut ? 'border-blue-400' : 'border-white/30'}`}>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
@@ -321,13 +348,16 @@ export default function StaffAttendancePage() {
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="flex gap-3 mt-6">
             {!isDeviceRegistered ? (
-              <div className="flex-1 flex items-center justify-center gap-2 text-amber-600">
-                <XCircle className="h-5 w-5" />
-                <span className="font-medium">Device not registered. Contact your administrator.</span>
-              </div>
+              <Button
+                className="flex-1 bg-amber-600 hover:bg-amber-700"
+                onClick={handleRegisterThisDevice}
+                disabled={registeringDevice}
+              >
+                <Smartphone className="h-4 w-4 mr-2" />
+                {registeringDevice ? 'Registering...' : 'Register this device'}
+              </Button>
             ) : !todayStatus ? (
               <Button className="flex-1 bg-green-600 hover:bg-green-700" onClick={handleCheckIn} disabled={actionLoading}>
                 <LogIn className="h-4 w-4 mr-2" /> {actionLoading ? 'Processing...' : 'Day In'}
@@ -347,7 +377,8 @@ export default function StaffAttendancePage() {
           {!isDeviceRegistered && (
             <div className="text-center mt-2 space-y-1">
               <p className="text-xs text-amber-600">
-                Your device (ID: {deviceFingerprint.slice(0, 8)}…) is not registered. Ask your administrator to register it.
+                Register this browser/device once to unlock Day In / Day Off.
+                Device ID: {deviceFingerprint.slice(0, 8)}…
               </p>
               <CopyDeviceId value={deviceFingerprint} />
             </div>
@@ -355,7 +386,6 @@ export default function StaffAttendancePage() {
         </CardContent>
       </Card>
 
-      {/* Registered Devices */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
@@ -391,7 +421,6 @@ export default function StaffAttendancePage() {
         </CardContent>
       </Card>
 
-      {/* Attendance History */}
       <Card>
         <CardHeader><CardTitle className="text-base">My Attendance History</CardTitle></CardHeader>
         <CardContent className="p-0">
@@ -437,7 +466,6 @@ export default function StaffAttendancePage() {
         </CardContent>
       </Card>
 
-      {/* Correction Request Modal */}
       <Dialog open={correctionOpen} onOpenChange={setCorrectionOpen}>
         <DialogContent>
           <DialogHeader>

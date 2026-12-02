@@ -17,8 +17,8 @@ installAuthRefreshInterceptor();
 const BASE_URL = import.meta.env.VITE_BASE_URL || 'https://gadget-chain-manager-backend.vercel.app/api';
 const DEFAULT_ERROR_MESSAGE = 'An unexpected error occurred.';
 
-interface ApiResponse<T = unknown> {
-  pagination: any;
+export interface ApiResponse<T = unknown> {
+  pagination?: any;
   status?: boolean;
   success?: boolean;
   message?: string;
@@ -67,8 +67,8 @@ interface UseFetchReturn<T = unknown> {
   loading: boolean;
   error: string | null;
   responseCode: number | null;
-  fetchData: (overrideOptions?: FetchOptions) => Promise<ApiResponse<T> | null>;
-  execute: (endpoint: string, overrideOptions?: FetchOptions) => Promise<ApiResponse<T> | null>;
+  fetchData: <Payload = T>(overrideOptions?: FetchOptions) => Promise<ApiResponse<Payload> | null>;
+  execute: <Payload = T>(endpoint: string, overrideOptions?: FetchOptions) => Promise<ApiResponse<Payload> | null>;
   reset: () => void;
 }
 
@@ -76,7 +76,7 @@ const useFetch = <T = unknown>(
   initialEndpoint = '',
   options: FetchOptions = EMPTY_FETCH_OPTIONS
 ): UseFetchReturn<T> => {
-  const [data, setData] = useState<ApiResponse<T> | null>(null);
+  const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [responseCode, setResponseCode] = useState<number | null>(null);
@@ -84,7 +84,7 @@ const useFetch = <T = unknown>(
   // Avoid `options` identity churn (default `{}` / inline objects) regenerating fetchData every render
   const optionsRef = useRef(options);
   optionsRef.current = options;
-  
+
   const reset = useCallback(() => {
     setData(null);
     setError(null);
@@ -92,9 +92,9 @@ const useFetch = <T = unknown>(
     setResponseCode(null);
   }, []);
 
-  const handleError = useCallback((message: string = DEFAULT_ERROR_MESSAGE, code?: number, responseData?: ApiResponse<T>): void => {
+  const handleError = useCallback((message: string = DEFAULT_ERROR_MESSAGE, code?: number, responseData?: ApiResponse): void => {
     // console.log('[useFetch] Error:', { message, code, responseData, pathname: location.pathname });
-    
+
     // Check for deactivated account
     if ((responseData as unknown as { code?: string })?.code === 'ACCOUNT_DEACTIVATED' ||
       message?.toLowerCase().includes('account has been deactivated')) {
@@ -116,18 +116,18 @@ const useFetch = <T = unknown>(
       message?.toLowerCase().includes('please log in again') ||
       message?.toLowerCase().includes('token expired')) {
       // console.log('[useFetch] Auth error detected:', { code, message });
-      
+
       // Don't redirect if we're already on login page or home page
       if (location.pathname === '/login' || location.pathname === '/' || location.pathname === '/admin/login') {
         setError(message);
         return;
       }
-      
+
       // Add a small delay to prevent race conditions
       // console.log('[useFetch] Clearing auth and redirecting to login');
       clearAllTokens();
       localStorage.removeItem('user');
-      
+
       setTimeout(() => {
       window.location.href = '/login';
       }, 500);
@@ -152,7 +152,7 @@ const useFetch = <T = unknown>(
     }
   }, [location.pathname]);
 
-  const fetchData = useCallback(async (overrideOptions: FetchOptions = {}): Promise<ApiResponse<T> | null> => {
+  const fetchData = useCallback(async <Payload = T,>(overrideOptions: FetchOptions = {}): Promise<ApiResponse<Payload> | null> => {
     const {
       method = 'GET',
       accessToken: providedToken,
@@ -172,17 +172,13 @@ const useFetch = <T = unknown>(
 
     // Auto-get accessToken from sessionStorage if not provided
     const accessToken = providedToken || getAccessToken() || undefined;
-    
-    // Get all cookies for debugging
-    const allCookies = document.cookie;
-    
+
     // console.log('[useFetch] Request details:', {
     //   endpoint,
     //   method,
     //   hasToken: !!accessToken,
     //   tokenPreview: accessToken ? `${accessToken.substring(0, 20)}...` : 'No token',
     //   tokenLength: accessToken?.length || 0,
-    //   allCookies: allCookies || 'No cookies',
     //   pathname: location.pathname
     // });
 
@@ -190,7 +186,7 @@ const useFetch = <T = unknown>(
     setError(null);
 
     try {
-      let response: AxiosResponse<ApiResponse<T>>;
+      let response: AxiosResponse<ApiResponse<Payload>>;
 
       let finalData: unknown = requestData;
       // const finalHeaders: Record<string, string> = {
@@ -257,25 +253,25 @@ const useFetch = <T = unknown>(
 
       switch (method.toUpperCase()) {
         case 'GET':
-          response = await axios.get<ApiResponse<T>>(url, {
+          response = await axios.get<ApiResponse<Payload>>(url, {
             params: requestData,
             ...requestConfig,
           });
           break;
         case 'POST':
-          response = await axios.post<ApiResponse<T>>(url, finalData, requestConfig);
+          response = await axios.post<ApiResponse<Payload>>(url, finalData, requestConfig);
           break;
         case 'PUT':
-          response = await axios.put<ApiResponse<T>>(url, finalData, requestConfig);
+          response = await axios.put<ApiResponse<Payload>>(url, finalData, requestConfig);
           break;
         case 'DELETE':
-          response = await axios.delete<ApiResponse<T>>(url, {
+          response = await axios.delete<ApiResponse<Payload>>(url, {
             data: finalData,
             ...requestConfig,
           });
           break;
         case 'PATCH':
-          response = await axios.patch<ApiResponse<T>>(url, finalData, requestConfig);
+          response = await axios.patch<ApiResponse<Payload>>(url, finalData, requestConfig);
           break;
         default:
           throw new Error(`Unsupported HTTP method: ${method}`);
@@ -298,7 +294,7 @@ const useFetch = <T = unknown>(
         return responseData;
       } else {
         // console.log('[useFetch] Non-success response:', { responseData, status: response.status });
-        
+
         // Check for invalid token messages in response
         if ((responseData.success === false || responseData.status === false) &&
           responseData.message &&
@@ -306,7 +302,7 @@ const useFetch = <T = unknown>(
             responseData.message.toLowerCase().includes('please log in again') ||
             responseData.message.toLowerCase().includes('token expired'))) {
           // console.log('[useFetch] Invalid token in response');
-          
+
           if (!noRedirect && location.pathname !== '/login' && location.pathname !== '/' && location.pathname !== '/admin/login') {
             clearAllTokens();
             localStorage.removeItem('user');
@@ -319,7 +315,7 @@ const useFetch = <T = unknown>(
 
         if (responseData.code === 401) {
           // console.log('[useFetch] 401 error code in response');
-          
+
           if (!noRedirect && location.pathname !== '/login' && location.pathname !== '/' && location.pathname !== '/admin/login') {
             clearAllTokens();
             localStorage.removeItem('user');
@@ -347,7 +343,7 @@ const useFetch = <T = unknown>(
         }
       }
     } catch (error: unknown) {
-      const axiosError = error as { response?: { status?: number; data?: ApiResponse<T> & { error?: { details?: string } } }; message?: string };
+      const axiosError = error as { response?: { status?: number; data?: ApiResponse<Payload> & { error?: { details?: string } } }; message?: string };
 
       const errorResponseData = axiosError.response?.data;
 
@@ -373,7 +369,7 @@ const useFetch = <T = unknown>(
         finalErrorMessage.toLowerCase().startsWith('access denied') ||
         finalErrorMessage.toLowerCase().includes('required permissions')
       ) {
-        // Silent requests fail quietly — callers / UI gates should hide missing modules.
+        // Silent requests fail quietly  callers / UI gates should hide missing modules.
         if (!silent) {
           window.dispatchEvent(
             new CustomEvent('permission:denied', { detail: { message: finalErrorMessage } })
@@ -382,10 +378,10 @@ const useFetch = <T = unknown>(
         setError(finalErrorMessage);
         return errorResponseData || { success: false, message: finalErrorMessage };
       }
-      
+
       if (statusCode === 401 || finalErrorMessage.toLowerCase().includes('invalid token') || finalErrorMessage.toLowerCase().includes('token expired')) {
         // console.log('[useFetch] Token error in catch block');
-        
+
         if (!noRedirect && location.pathname !== '/login' && location.pathname !== '/' && location.pathname !== '/admin/login') {
           clearAllTokens();
           localStorage.removeItem('user');
@@ -423,8 +419,8 @@ const useFetch = <T = unknown>(
   }, [initialEndpoint, handleError, location.pathname]);
 
   const execute = useCallback(
-    (endpoint: string, overrideOptions: FetchOptions = {}) =>
-      fetchData({ ...overrideOptions, endpoint }),
+    <Payload = T,>(endpoint: string, overrideOptions: FetchOptions = {}) =>
+      fetchData<Payload>({ ...overrideOptions, endpoint }),
     [fetchData]
   );
 
@@ -443,7 +439,7 @@ const useFetch = <T = unknown>(
   return useMemo(
     () => ({
       get data() {
-        return dataRef.current;
+        return dataRef.current as ApiResponse<T> | null;
       },
       get loading() {
         return loadingRef.current;

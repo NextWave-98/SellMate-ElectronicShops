@@ -396,7 +396,7 @@ export async function generatePaysheetPdf(org: PaysheetOrg, slip: PaysheetSlip) 
   doc.setFontSize(8)
   doc.setTextColor(muted)
   doc.text('DESCRIPTION', lm + 3, y + 5.5)
-  doc.text('AMOUNT (LKR)', colAmt, y + 5.5, { align: 'right' })
+  doc.text(`AMOUNT (${'LKR'})`, colAmt, y + 5.5, { align: 'right' })
   y += 8
 
   for (const row of rows) {
@@ -417,7 +417,7 @@ export async function generatePaysheetPdf(org: PaysheetOrg, slip: PaysheetSlip) 
       doc.setFontSize(8)
       doc.setTextColor(muted)
       doc.text('DESCRIPTION', lm + 3, y + 5.5)
-      doc.text('AMOUNT (LKR)', colAmt, y + 5.5, { align: 'right' })
+      doc.text(`AMOUNT (${'LKR'})`, colAmt, y + 5.5, { align: 'right' })
       y += 8
     }
 

@@ -1,3 +1,5 @@
+import { adminServiceMenu, SERVICE_LINKS } from '../../config/serviceNavigation';
+import { ServiceBrand } from '../../components/auth/ServiceBrand';
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useMemo } from 'react';
@@ -6,53 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import useFetch from '../../hooks/useFetch';
 import { useBusinessContext } from '../../context/BusinessContext';
 import { industryAllowsFeature } from '../../utils/industryFeatures';
-import {
-  LayoutDashboard,
-  Store,
-  Users,
-  Package,
-  PackageCheck,
-  DollarSign,
-  Warehouse,
-  Activity,
-  PanelRightOpen,
-  PanelRightClose,
-  ChevronDown,
-  Contact,
-  BaggageClaim,
-  FileCog,
-  Bell,
-  Shield,
-  FolderTree,
-  PackagePlus,
-  Truck,
-  Key,
-  CreditCard,
-  MessageSquare,
-  ShoppingCart,
-  ClipboardList,
-  Wrench,
-  Zap,
-  QrCode,
-  Settings2,
-  Clock,
-  Banknote,
-  BookOpen,
-  BarChart3,
-  CircleHelp,
-  ListChecks,
-  GraduationCap,
-  Smartphone,
-  Tags,
-  Facebook,
-  Globe,
-  ShoppingBag,
-  FileText,
-  Newspaper,
-  Star,
-  Inbox,
-  Wallet,
-} from 'lucide-react';
+import { Activity, PanelRightOpen, PanelRightClose, ChevronDown } from 'lucide-react';
 import { usePermissions } from '../../hooks/usePermissions';
 import { SUPERADMIN_SIDEBAR_PERMISSIONS, type SidebarPermissionConfig } from '../../config/permissions.config';
 
@@ -81,146 +37,14 @@ interface BusinessProfile {
 const SECTION_LABELS: Record<string, string> = {
   people:     'People',
   operations: 'Operations',
-  inventory:  'Inventory',
+  inventory:  'Parts & Stock',
+  finance: 'Finance',
   courier:    'Courier',
   ecommerce:  'E-Commerce',
   admin:      'Admin',
 };
 
-const menuItems: MenuItem[] = [
-  { id: 'dashboard', label: 'Dashboard', path: '/superadmin/dashboard', icon: LayoutDashboard },
-
-  // ── People ──────────────────────────────────────────
-  { id: 'shops',     label: 'Shops',          path: '/superadmin/shops/management',     icon: Store,        section: 'people' },
-  { id: 'staff',      label: 'Staff',           path: '/superadmin/staff/management',  icon: Users,        section: 'people' },
-  { id: 'staff-skills', label: 'Technician Skills', path: '/superadmin/staff-skills',   icon: GraduationCap, section: 'people' },
-  { id: 'attendance', label: 'Attendance',      path: '/superadmin/attendance',        icon: Clock,        section: 'people' },
-  { id: 'payroll',    label: 'Payroll',         path: '/superadmin/payroll',           icon: Banknote,     section: 'people' },
-  { id: 'roles',     label: 'Role Management', path: '/superadmin/roles/management',  icon: Shield,       section: 'people' },
-  { id: 'customer',  label: 'Customers',      path: '/superadmin/customers/management', icon: Contact,      section: 'people' },
-  { id: 'suppliers', label: 'Suppliers',      path: '/superadmin/suppliers/management', icon: BaggageClaim, section: 'people' },
-
-  // ── Operations ──────────────────────────────────────
-  { id: 'quick-pos',    label: 'Quick POS',     path: '/superadmin/quick-pos',           icon: Zap,         section: 'operations' },
-  { id: 'cash-drawer',  label: 'Cash Drawer',   path: '/superadmin/cash-drawer',         icon: Wallet,      section: 'operations' },
-  { id: 'crm-tasks', label: 'CRM Tasks',      path: '/superadmin/crm-tasks',            icon: ListChecks,   section: 'operations' },
-  {
-    id: 'trade-ins', label: 'Trade-In / Buyback', path: '/superadmin/trade-ins', icon: Smartphone, section: 'operations',
-    children: [
-      { id: 'trade-ins-list',  label: 'Trade-Ins',   path: '/superadmin/trade-ins',       icon: Smartphone },
-      { id: 'trade-ins-rules', label: 'Price Rules', path: '/superadmin/trade-ins/rules', icon: Tags },
-    ],
-  },
-  { id: 'advance-payments', label: 'Advance Payments', path: '/superadmin/advance-payments', icon: CreditCard, section: 'operations' },
-  { id: 'sales',        label: 'Sales Monitor', path: '/superadmin/sales/monitor',       icon: DollarSign,  section: 'operations' },
-  { id: 'orders',       label: 'Orders',        path: '/superadmin/orders/monitor',      icon: Package,     section: 'operations' },
-  { id: 'jobsheets',    label: 'Job Sheets',    path: '/superadmin/job-sheets/monitor',  icon: Wrench,      section: 'operations' },
-  { id: 'sale-jobs',    label: 'Sale Jobs',     path: '/superadmin/sale-jobs/monitor',   icon: ClipboardList, section: 'operations' },
-  { id: 'warranty',     label: 'Warranty',      path: '/superadmin/warranty/management', icon: Shield,      section: 'operations' },
-  { id: 'payments',     label: 'Payments',      path: '/superadmin/payments/management', icon: DollarSign,  section: 'operations' },
-  { id: 'invoices',     label: 'Invoices & Quotes', path: '/superadmin/invoices',        icon: FileText,    section: 'operations' },
-  { id: 'installments', label: 'Installments',  path: '/superadmin/installments',        icon: CreditCard,  section: 'operations' },
-  { id: 'returns',      label: 'Returns',       path: '/superadmin/returns',             icon: PackageCheck,section: 'operations' },
-
-  // ── Inventory ───────────────────────────────────────
-  {
-    id: 'stock', label: 'Stock Management', path: '/superadmin/stock', icon: Activity, section: 'inventory',
-    children: [
-      { id: 'product',         label: 'Products',          path: '/superadmin/stock/management',      icon: Package },
-      { id: 'stock-dashboard', label: 'Stock Dashboard',   path: '/superadmin/stock/dashboard',       icon: Activity },
-      { id: 'barcodes',        label: 'Barcode Generator',  path: '/superadmin/stock/barcodes',         icon: QrCode },
-      { id: 'inventory',       label: 'Inventory Monitor', path: '/superadmin/inventory/monitor',     icon: Warehouse },
-      { id: 'categories',      label: 'Categories',        path: '/superadmin/categories/management', icon: FolderTree },
-      {id: 'discounts',        label: 'Discounts',         path: '/superadmin/discounts',  icon: FileCog },
-      {id: 'free-offers',      label: 'Free Offers',       path: '/superadmin/free-offers', icon: Tags },
-      // {id:'brand-management', label: 'Brands',             path: '/superadmin/brands/management',     icon: Contact },
-    ],
-  },
-  { id: 'goods-receipts', label: 'Goods Receipts',  path: '/superadmin/goods-receipts',   icon: PackageCheck, section: 'inventory' },
-  { id: 'transfers',      label: 'Stock Transfers', path: '/superadmin/transfers',        icon: Activity,     section: 'inventory' },
-  { id: 'product-usage',  label: 'Product Usage',   path: '/superadmin/product-usage',    icon: BookOpen,     section: 'inventory' },
-  { id: 'serials',        label: 'Serial / IMEI',   path: '/superadmin/serials',          icon: BookOpen,     section: 'inventory' },
-  { id: 'parts',          label: 'Parts & Stock',   path: '/superadmin/parts/management', icon: Wrench,       section: 'inventory' },
-  { id: 'addon-requests', label: 'Addon Requests',  path: '/superadmin/addon-requests',   icon: PackagePlus,  section: 'inventory' },
-
-  // ── Courier ─────────────────────────────────────────
-  {
-    id: 'courier', label: 'Courier & Delivery', path: '/superadmin/courier', icon: Truck, section: 'courier',
-    children: [
-      { id: 'courier-services',  label: 'Services',          path: '/superadmin/courier/services',  icon: Truck },
-      { id: 'shipment-tracking', label: 'Shipment Tracking', path: '/superadmin/courier/shipments', icon: Package },
-    ],
-  },
-
-  // ── E-Commerce ──────────────────────────────────────
-  {
-    id: 'website', label: 'Website / CMS', path: '/superadmin/website', icon: Globe, section: 'ecommerce',
-    children: [
-      { id: 'website-settings',     label: 'Site Settings',      path: '/superadmin/website',              icon: Settings2 },
-      { id: 'website-pages',        label: 'Pages',              path: '/superadmin/website/pages',        icon: FileText },
-      { id: 'website-blog',         label: 'Blog / Promotions',  path: '/superadmin/website/blog',         icon: Newspaper },
-      { id: 'website-testimonials', label: 'Testimonials',       path: '/superadmin/website/testimonials', icon: Star },
-    ],
-  },
-  { id: 'website-orders', label: 'Website Orders', path: '/superadmin/website-orders', icon: ShoppingBag, section: 'ecommerce' },
-  {
-    id: 'woocommerce', label: 'WooCommerce', path: '/superadmin/woocommerce', icon: ShoppingCart, section: 'ecommerce',
-    children: [
-      { id: 'woocommerce-settings', label: 'Settings', path: '/superadmin/woocommerce',        icon: ShoppingCart },
-      { id: 'woocommerce-orders',   label: 'Orders',   path: '/superadmin/woocommerce/orders', icon: ClipboardList },
-    ],
-  },
-
-  // ── Admin ───────────────────────────────────────────
-  { id: 'reports',       label: 'Reports',       path: '/superadmin/reports',                 icon: FileCog,      section: 'admin' },
-  {
-    id: 'accounting', label: 'Accounting', path: '/superadmin/accounting', icon: BookOpen, section: 'admin',
-    children: [
-      { id: 'accounting-accounts', label: 'Chart of Accounts', path: '/superadmin/accounting',          icon: FileText },
-      { id: 'accounting-journals', label: 'Journal Entries',   path: '/superadmin/accounting/journals', icon: BookOpen },
-      { id: 'accounting-reports',  label: 'Reports',           path: '/superadmin/accounting/reports',  icon: BarChart3 },
-    ],
-  },
-  { id: 'ai-analytics',  label: 'AI Analytics',  path: '/superadmin/ai-analytics',             icon: Activity,     section: 'admin' },
-  { id: 'activity-logs', label: 'Activity Logs', path: '/superadmin/activity-logs',            icon: ClipboardList,section: 'admin' },
-  { id: 'notifications', label: 'Notifications', path: '/superadmin/notifications/dashboard', icon: Bell,         section: 'admin' },
-  {
-    id: 'whatsapp',
-    label: 'WhatsApp',
-    path: '/superadmin/communication/whatsapp',
-    icon: MessageSquare,
-    section: 'admin',
-    children: [
-      { id: 'whatsapp-settings', label: 'WhatsApp Business',   path: '/superadmin/communication/whatsapp',        icon: MessageSquare },
-      { id: 'whatsapp-ai',       label: 'WhatsApp AI Replies', path: '/superadmin/communication/whatsapp/ai',     icon: MessageSquare },
-      { id: 'whatsapp-inbox',    label: 'WhatsApp Inbox',      path: '/superadmin/communication/whatsapp/inbox',  icon: MessageSquare },
-      { id: 'whatsapp-orders',   label: 'WhatsApp Orders',     path: '/superadmin/communication/whatsapp/orders', icon: ShoppingCart },
-    ],
-  },
-  {
-    id: 'lead-forms-group',
-    label: 'Lead Forms',
-    path: '/superadmin/facebook-leads/forms',
-    icon: ClipboardList,
-    section: 'admin',
-    children: [
-      { id: 'facebook-leads',          label: 'Leads Inbox',      path: '/superadmin/facebook-leads',          icon: Inbox },
-      { id: 'lead-forms',              label: 'Manage Forms',     path: '/superadmin/facebook-leads/forms',    icon: ClipboardList },
-      { id: 'facebook-leads-settings', label: 'Facebook Connect', path: '/superadmin/facebook-leads/settings', icon: Facebook },
-    ],
-  },
-  {
-    id: 'communication', label: 'Communication', path: '/superadmin/communication', icon: Key, section: 'admin',
-    children: [
-      { id: 'communication-settings', label: 'Channel Credentials',   path: '/superadmin/communication/settings', icon: Key },
-      { id: 'notification-settings',  label: 'Notification Settings', path: '/superadmin/notifications/settings', icon: Bell },
-    ],
-  },
-  { id: 'pos-settings', label: 'POS Settings', path: '/superadmin/pos/settings', icon: Settings2, section: 'admin' },
-  { id: 'subscription-checkout', label: 'Subscription Checkout', path: '/superadmin/subscription/checkout', icon: CreditCard, section: 'admin' },
-  { id: 'system-usage', label: 'System Usage', path: '/superadmin/system-usage', icon: CircleHelp, section: 'admin' },
-
-];
+const menuItems: MenuItem[] = adminServiceMenu;
 
 interface SidebarProps {
   isCollapsed?: boolean;
@@ -253,6 +77,9 @@ const useFilteredMenuItems = (items: MenuItem[], orgFeatures?: BusinessProfile |
 
     const filter = (list: MenuItem[], parentChildConfigs?: SidebarPermissionConfig[]): MenuItem[] =>
       list.map(item => {
+        const service = SERVICE_LINKS.find(link => link.id === item.id);
+        if (service && !industryAllowsFeature(industryType, service.feature)) return null;
+        if (['stock', 'inventory', 'suppliers', 'goods-receipts', 'transfers'].includes(item.id) && !industryAllowsFeature(industryType, 'inventory')) return null;
         if (item.id === 'staff' && orgFeatures?.staffManagementEnabled === false) return null;
         if (item.id === 'suppliers' && orgFeatures?.supplierOrdersEnabled === false) return null;
         if (item.id === 'goods-receipts' && orgFeatures?.supplierOrdersEnabled === false) return null;
@@ -404,7 +231,7 @@ export default function Sidebar({
   return (
     <div
       className={`
-        flex flex-col fixed z-50 md:z-auto left-0 top-0 h-screen 
+        flex flex-col fixed z-50 md:z-auto left-0 top-0 h-screen
         bg-white/70 backdrop-blur-2xl backdrop-saturate-150
         border-r border-white/40
         transition-all duration-300 ease-in-out
@@ -430,8 +257,8 @@ export default function Sidebar({
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold text-gray-900 truncate leading-tight" title={businessData?.name || 'GC Manager'}>
-                {businessData?.name || 'GC Manager'}
+              <p className="text-sm font-bold text-gray-900 truncate leading-tight" title={businessData?.name || 'SellMate Operations'}>
+                {businessData?.name || 'SellMate Operations'}
               </p>
               <p className="text-[10px] text-gray-400 truncate leading-tight">
                 {user?.role?.name?.replace(/_/g, ' ') || 'Super Admin'}
@@ -635,7 +462,7 @@ export default function Sidebar({
       {/* ── Footer ── */}
       {!isCollapsed && (
         <div className="px-4 py-3 border-t border-white/40 flex-shrink-0">
-          <p className="text-[11px] font-semibold text-gray-700">GC Manager</p>
+          <ServiceBrand className="w-36" />
           <p className="text-[10px] text-gray-400 mt-0.5">v1.0.0</p>
         </div>
       )}

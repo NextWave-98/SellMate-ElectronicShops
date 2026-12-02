@@ -15,6 +15,7 @@ import toast from 'react-hot-toast';
 import useFetch from '../../hooks/useFetch';
 import { useAuthRedux } from '../../hooks/useAuthRedux';
 import { BiometricAttendanceAdmin } from '@/components/attendance/BiometricAttendanceAdmin';
+import { DailyAttendanceStatus } from '@/components/attendance/DailyAttendanceStatus';
 
 interface AttendanceLog {
   id: string;
@@ -143,16 +144,16 @@ function getDeviceName(): string {
 }
 
 export default function AttendancePage() {
-  const logsApi = useFetch();
+  const logsApi = useFetch<{ data: AttendanceLog[]; total: number; totalPages: number }>();
   const summaryApi = useFetch();
   const overrideApi = useFetch();
   const manualApi = useFetch();
-  const bulkApi = useFetch();
-  const devicesApi = useFetch();
-  const staffApi = useFetch();
+  const bulkApi = useFetch<{ success: number; errors: unknown[] }>();
+  const devicesApi = useFetch<RegisteredDevice[]>();
+  const staffApi = useFetch<RawStaffItem[] | { staff?: RawStaffItem[]; data?: RawStaffItem[] | { staff: RawStaffItem[] } }>();
   const regDeviceApi = useFetch();
   const delDeviceApi = useFetch();
-  const pendingCorrectionsApi = useFetch();
+  const pendingCorrectionsApi = useFetch<{ data: AttendanceLog[]; total: number }>();
   const reviewCorrectionApi = useFetch();
 
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
@@ -167,7 +168,7 @@ export default function AttendancePage() {
   const today = new Date().toISOString().split('T')[0];
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
-  const [staffIdFilter] = useState('');
+  const [staffIdFilter, setStaffIdFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
   // Staff list
@@ -176,7 +177,6 @@ export default function AttendancePage() {
   // Override modal
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [overrideLogId, setOverrideLogId] = useState('');
-  const [overrideStaffId, setOverrideStaffId] = useState('');
   const [overrideStaffName, setOverrideStaffName] = useState('');
   const [overrideForm, setOverrideForm] = useState({ attendanceDate: today, dayInTime: '', dayOffTime: '', adminNote: '' });
 
@@ -216,7 +216,7 @@ export default function AttendancePage() {
     const params = new URLSearchParams({ page: String(page), limit: String(attendanceLimit) });
     if (startDate) params.set('startDate', startDate);
     if (endDate) params.set('endDate', endDate);
-    if (staffIdFilter) params.set('staffId', staffIdFilter);
+    if (staffIdFilter && staffIdFilter !== 'all') params.set('staffId', staffIdFilter);
     if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
     const res = await logsApi.execute(`/attendance?${params}`, { method: 'GET', silent: true });
     setLoading(false);
@@ -242,8 +242,8 @@ export default function AttendancePage() {
   const fetchStaff = useCallback(async () => {
     const res = await staffApi.execute('/staff', { method: 'GET', silent: true });
     if (res?.data) {
-      const responseData = res.data.data ?? res.data;
-      const staffArray = responseData?.staff ?? (Array.isArray(responseData) ? responseData : []);
+      const responseData = Array.isArray(res.data) ? res.data : res.data.data ?? res.data;
+      const staffArray = Array.isArray(responseData) ? responseData : responseData.staff ?? [];
       const mapped = staffArray.map((s: RawStaffItem) => ({
         id: s.staff?.id ?? s.id,
         staffId: s.staff?.staffId ?? s.staffId ?? '',
@@ -336,7 +336,6 @@ export default function AttendancePage() {
 
   const openOverride = (log: AttendanceLog) => {
     setOverrideLogId(log.id);
-    setOverrideStaffId(log.staffId);
     setOverrideStaffName(log.staff?.user?.name ?? log.staffId);
     setOverrideForm({
       attendanceDate: log.attendanceDate,
@@ -376,7 +375,7 @@ export default function AttendancePage() {
     reader.onload = (ev) => {
       const text = ev.target?.result as string;
       const lines = text.trim().split('\n');
-      const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/\s+/g, ''));
+      const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, '').toLowerCase().replace(/\s+/g, ''));
       const records = lines.slice(1).map(line => {
         const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
         const row: Record<string, string> = {};
@@ -427,8 +426,13 @@ export default function AttendancePage() {
   };
 
   const handleDeleteDevice = async (deviceId: string) => {
-    const res = await delDeviceApi.execute(`/attendance/devices/${deviceId}`, { method: 'DELETE', data: {} });
-    if (res?.success !== false) { toast.success('Device removed'); fetchDevices(); }
+    // The backend exposes PATCH /attendance/devices/:id/deactivate   there is no
+    // DELETE route, so this button used to 404 and silently do nothing.
+    const res = await delDeviceApi.execute(`/attendance/devices/${deviceId}/deactivate`, {
+      method: 'PATCH',
+      data: {},
+    });
+    if (res?.success !== false) { toast.success('Device deactivated'); fetchDevices(); }
   };
 
   const formatTime = (dt: string | null) => {
@@ -473,6 +477,7 @@ export default function AttendancePage() {
           <TabsTrigger value="corrections"><AlertCircle className="h-4 w-4 mr-2" />Pending Fixes {pendingTotal > 0 ? `(${pendingTotal})` : ''}</TabsTrigger>
           <TabsTrigger value="devices"><Monitor className="h-4 w-4 mr-2" />Registered Devices</TabsTrigger>
           <TabsTrigger value="biometric"><ScanFace className="h-4 w-4 mr-2" />Face / PIN</TabsTrigger>
+          <TabsTrigger value="daily"><CheckSquare className="h-4 w-4 mr-2" />Daily Status</TabsTrigger>
         </TabsList>
         </div>
 
@@ -481,7 +486,7 @@ export default function AttendancePage() {
           <Card>
             <CardHeader><CardTitle className="text-base">Filters</CardTitle></CardHeader>
             <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                 <div className="space-y-1">
                   <Label>Start Date</Label>
                   <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
@@ -489,6 +494,28 @@ export default function AttendancePage() {
                 <div className="space-y-1">
                   <Label>End Date</Label>
                   <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Staff</Label>
+                  <Select
+                    value={staffIdFilter}
+                    onValueChange={(v) => {
+                      setStaffIdFilter(v);
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger><SelectValue placeholder="All staff" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All staff</SelectItem>
+                      {staffList
+                        .filter((s) => !!s.id)
+                        .map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.user?.name || s.staffId} ({s.staffId})
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-1">
                   <Label>Status</Label>
@@ -713,6 +740,10 @@ export default function AttendancePage() {
 
         <TabsContent value="biometric">
           <BiometricAttendanceAdmin staffList={staffList} />
+        </TabsContent>
+
+        <TabsContent value="daily" className="mt-4">
+          <DailyAttendanceStatus />
         </TabsContent>
       </Tabs>
 
