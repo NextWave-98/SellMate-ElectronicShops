@@ -80,9 +80,13 @@ interface StaffListResponse {
 
 interface AllStaffFilters {
   search?: string;
+  /** @deprecated Prefer locationId  backend /staff/all expects locationId */
   branchId?: string;
+  locationId?: string;
   roleId?: string;
   isActive?: boolean;
+  /** When true, only staff marked as technicians (job-sheet assign lists). */
+  isTechnician?: boolean;
 }
 
 interface StaffIdCardResponse {
@@ -115,7 +119,7 @@ interface CreateStaffPayload {
   password: string;
   roleId: string;
   branchId?: string;
-  nicNumber: string;
+  nicNumber?: string;
   dateOfBirth?: string;
   address?: string;
   phoneNumber?: string;
@@ -127,6 +131,7 @@ interface CreateStaffPayload {
   experience?: string;
   joiningDate?: string;
   notes?: string;
+  isTechnician?: boolean;
 }
 
 interface UpdateStaffPayload {
@@ -148,6 +153,7 @@ interface UpdateStaffPayload {
   experience?: string | null;
   joiningDate?: string | null;
   notes?: string | null;
+  isTechnician?: boolean;
 }
 
 interface BranchInfo {
@@ -200,7 +206,7 @@ export const useStaff = () => {
     try {
       const response = await dashboardFetch.fetchData({
        method: 'GET',  silent: true,
-       
+
         endpoint: '/staff/dashboard',
       });
       return response?.data;
@@ -344,10 +350,14 @@ export const useStaff = () => {
         });
 
         if (filters?.search) queryParams.append('search', filters.search);
-        if (filters?.branchId) queryParams.append('branchId', filters.branchId);
+        // Backend reads locationId (not branchId)
+        const locationId = filters?.locationId || filters?.branchId;
+        if (locationId) queryParams.append('locationId', locationId);
         if (filters?.roleId) queryParams.append('roleId', filters.roleId);
         if (filters?.isActive !== undefined)
           queryParams.append('isActive', filters.isActive.toString());
+        if (filters?.isTechnician !== undefined)
+          queryParams.append('isTechnician', filters.isTechnician.toString());
 
         const response = await allStaffFetch.fetchData({
          method: 'GET',  silent: true,

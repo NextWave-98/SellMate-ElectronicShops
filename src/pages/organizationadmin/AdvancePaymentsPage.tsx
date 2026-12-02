@@ -1,5 +1,7 @@
+import { getCurrencyCode, getClientRegion } from '@/utils/regionalRuntime';
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useEffect, useState, useCallback } from 'react';
 import {
   RefreshCw, Download, CreditCard, X, CheckCircle,
@@ -7,15 +9,19 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Card, CardContent } from '@/components/ui/card';
+import Pagination from '../../components/common/Pagination';
 import { useLocation } from '../../hooks/useLocation';
 import useSales from '../../hooks/useSales';
 import useSaleJob from '../../hooks/useSaleJob';
+import useCustomer from '../../hooks/useCustomer';
+import AdvanceItemRelease from '@/components/common/AdvanceItemRelease';
 
 interface AdvanceSale {
   id: string;
   saleNumber: string;
   createdAt: string;
   advanceDueDate?: string;
+  advanceItemsReleasedAt?: string | null;
   customerName?: string;
   customerPhone?: string;
   customer?: { name?: string; phone?: string };
@@ -41,11 +47,12 @@ const PAYMENT_METHODS = [
 ] as const;
 
 const fmt = (n: number | string) =>
-  `Rs. ${Number(n || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`;
+  `${getCurrencyCode()} ${formatMoneyAmount(Number(n || 0))}`;
 
 export default function OrgAdvancePaymentsPage() {
-  const { getAdvanceSales, addPaymentToSale, getSalePayments, downloadAcknowledgement, downloadInvoice } = useSales();
+  const { getAdvanceSales, addPaymentToSale, getSalePayments, downloadAcknowledgement, downloadInvoice, releaseAdvanceItems } = useSales();
   const { getSaleJobs, completeJob } = useSaleJob();
+  const { searchCustomers } = useCustomer();
   const locationHook = useLocation();
 
   // Data
@@ -53,20 +60,35 @@ export default function OrgAdvancePaymentsPage() {
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const limit = 20;
+  const [limit, setLimit] = useState(20);
 
   // Filters
   const [locationId, setLocationId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [customerId, setCustomerId] = useState('');
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customerOptions, setCustomerOptions] = useState<any[]>([]);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [dueDateFrom, setDueDateFrom] = useState('');
+  const [dueDateTo, setDueDateTo] = useState('');
   const [locations, setLocations] = useState<LocationItem[]>([]);
   const [locationsLoading, setLocationsLoading] = useState(false);
 
-  // Summary stats derived from current page
-  const totalBalance = sales.reduce((s, x) => s + Number(x.balanceAmount || 0), 0);
+  // Summary stats derived from current page (remaining due = total - paid)
+  const totalBalance = sales.reduce((s, x) => {
+    const due =
+      Number((x as any).balanceDue) ||
+      Math.max(0, Number(x.totalAmount || 0) - Number(x.paidAmount || 0));
+    return s + due;
+  }, 0);
   const totalPaid    = sales.reduce((s, x) => s + Number(x.paidAmount    || 0), 0);
 
   // Pay-balance dialog
   const [payDialog, setPayDialog] = useState<{ sale: AdvanceSale } | null>(null);
+  const dialogHasBalance = payDialog !== null &&
+    payDialog.sale.paymentStatus !== 'COMPLETED' &&
+    Number(payDialog.sale.totalAmount) - Number(payDialog.sale.paidAmount) > 0.01;
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<'CASH' | 'CARD' | 'BANK_TRANSFER' | 'MOBILE_MONEY'>('CASH');
   const [payRef, setPayRef] = useState('');
@@ -113,23 +135,61 @@ export default function OrgAdvancePaymentsPage() {
   const load = useCallback(async (p: number = 1) => {
     setLoading(true);
     try {
-      const res = await getAdvanceSales(locationId || undefined, p, limit, searchQuery.trim() || undefined);
+      const res = await getAdvanceSales(
+        locationId || undefined,
+        p,
+        limit,
+        searchQuery.trim() || undefined,
+        {
+          customerId: customerId.trim() || undefined,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          dueDateFrom: dueDateFrom || undefined,
+          dueDateTo: dueDateTo || undefined,
+        },
+      );
       const data = (res as any)?.data;
+      const pagination = (res as any)?.pagination;
       if (data) {
         const list: AdvanceSale[] = Array.isArray(data.sales)
           ? data.sales
           : Array.isArray(data) ? data : [];
         setSales(list);
-        setTotal(data.total ?? list.length);
+        setTotal(pagination?.total ?? data.total ?? list.length);
       }
     } catch {
       toast.error('Failed to load advance payments');
     } finally {
       setLoading(false);
     }
-  }, [getAdvanceSales, locationId, searchQuery]);
+  }, [getAdvanceSales, locationId, searchQuery, customerId, startDate, endDate, dueDateFrom, dueDateTo, limit]);
+
+  useEffect(() => {
+    const q = customerQuery.trim();
+    if (q.length < 2 || customerId) {
+      setCustomerOptions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void searchCustomers(q, 8)
+        .then((res: any) => {
+          const data = res?.data;
+          const list = Array.isArray(data)
+            ? data
+            : data?.customers || data?.data || [];
+          setCustomerOptions(Array.isArray(list) ? list : []);
+        })
+        .catch(() => setCustomerOptions([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [customerQuery, customerId, searchCustomers]);
 
   // Completing the linked Sale Job (defined after `load`).
+  const updateItemRelease = (saleId: string, releasedAt: string) => {
+    setSales(prev => prev.map(sale => sale.id === saleId ? { ...sale, advanceItemsReleasedAt: releasedAt } : sale));
+    setPayDialog(prev => prev?.sale.id === saleId ? { sale: { ...prev.sale, advanceItemsReleasedAt: releasedAt } } : prev);
+  };
+
   const completeJobForSale = useCallback(async (sale: AdvanceSale, notify: boolean) => {
     setActionLoading(p => ({ ...p, [`job_${sale.id}`]: true }));
     try {
@@ -151,10 +211,19 @@ export default function OrgAdvancePaymentsPage() {
     }
   }, [getSaleJobs, completeJob, load, page]);
 
-  useEffect(() => { load(page); }, []);
+  // Load on page / page-size change
+  useEffect(() => {
+    load(page);
+  }, [page, limit]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Reset to page 1 when filters change
-  useEffect(() => { setPage(1); load(1); }, [locationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Auto-reload from page 1 when branch / customer filter changes
+  useEffect(() => {
+    if (page !== 1) {
+      setPage(1);
+      return; // page effect will load
+    }
+    load(1);
+  }, [locationId, customerId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,18 +232,19 @@ export default function OrgAdvancePaymentsPage() {
   };
 
   const handlePayBalance = async () => {
-    if (!payDialog) return;
+    if (!payDialog || !dialogHasBalance) return;
     const amount = parseFloat(payAmount);
     const balance = Number((payDialog.sale.totalAmount as number) - (payDialog.sale.paidAmount as number));
     if (!payAmount || isNaN(amount) || amount <= 0) { toast.error('Enter a valid amount'); return; }
     if (amount > balance + 0.01) { toast.error(`Amount exceeds balance due (${fmt(balance)})`); return; }
     setPaying(true);
     try {
-      await addPaymentToSale(payDialog.sale.id, {
+      const response = await addPaymentToSale(payDialog.sale.id, {
         paymentMethod: payMethod,
         amount,
         reference: payRef || `${payMethod}-${Date.now()}`,
       });
+      if (!response?.success) return;
       toast.success('Payment recorded successfully');
       setPayAmount(''); setPayRef(''); setPayMethod('CASH');
       // Keep the dialog open and refresh the history so the new payment shows.
@@ -218,7 +288,7 @@ export default function OrgAdvancePaymentsPage() {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Advance Payments</h1>
             <p className="text-sm text-gray-500 mt-0.5">
-              All sales with partial / advance payment pending   across all branches
+              Outstanding and completed advance payments across all branches
             </p>
           </div>
           <button
@@ -240,7 +310,7 @@ export default function OrgAdvancePaymentsPage() {
             <CardContent className="flex items-center gap-4 p-4">
               <div className="p-2.5 bg-orange-100 rounded-lg"><Clock className="w-5 h-5 text-orange-600" /></div>
               <div>
-                <p className="text-xs text-gray-500">Pending Sales (this page)</p>
+                <p className="text-xs text-gray-500">Advance Sales (this page)</p>
                 <p className="text-2xl font-bold text-gray-900">{sales.length}</p>
               </div>
             </CardContent>
@@ -266,7 +336,7 @@ export default function OrgAdvancePaymentsPage() {
         </div>
 
         {/* Filters */}
-        <div className="bg-white/40 backdrop-blur-sm rounded-xl border border-white/30 p-4">
+        <div className="bg-white/40 backdrop-blur-sm rounded-xl border border-white/30 p-4 space-y-3">
           <div className="flex flex-col sm:flex-row gap-3">
             {/* Branch filter */}
             <div className="flex items-center gap-2 min-w-[200px]">
@@ -302,16 +372,94 @@ export default function OrgAdvancePaymentsPage() {
               >
                 Search
               </button>
-              {searchQuery && (
+              {(searchQuery || customerId || startDate || endDate || dueDateFrom || dueDateTo) && (
                 <button
                   type="button"
-                  onClick={() => { setSearchQuery(''); setPage(1); load(1); }}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCustomerId('');
+                    setCustomerQuery('');
+                    setStartDate('');
+                    setEndDate('');
+                    setDueDateFrom('');
+                    setDueDateTo('');
+                    setPage(1);
+                    load(1);
+                  }}
                   className="px-3 py-2 border border-white/40 text-gray-600 rounded-lg text-sm hover:bg-white/30 backdrop-blur-sm"
                 >
                   Clear
                 </button>
               )}
             </form>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <input
+                type="text"
+                value={customerQuery}
+                onChange={e => {
+                  setCustomerQuery(e.target.value);
+                  setCustomerId('');
+                }}
+                placeholder="Filter customer by name / phone…"
+                className="w-full text-sm border border-white/40 rounded-xl px-3 py-2 bg-white/30 backdrop-blur-sm focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+              />
+              {customerOptions.length > 0 && (
+                <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-lg border bg-white shadow-xl">
+                  {customerOptions.map((customer: any) => (
+                    <button
+                      key={customer.id}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setCustomerId(customer.id);
+                        setCustomerQuery(`${customer.name || 'Customer'}${customer.phone ? ` · ${customer.phone}` : ''}`);
+                        setCustomerOptions([]);
+                      }}
+                      className="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50"
+                    >
+                      <span className="font-medium">{customer.name || 'Customer'}</span>
+                      {customer.phone && <span className="block text-xs text-gray-500">{customer.phone}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <input
+              type="date"
+              value={startDate}
+              onChange={e => setStartDate(e.target.value)}
+              className="text-sm border border-white/40 rounded-xl px-3 py-2 bg-white/30 backdrop-blur-sm"
+            />
+            <input
+              type="date"
+              value={endDate}
+              onChange={e => setEndDate(e.target.value)}
+              title="Sale date to"
+              className="text-sm border border-white/40 rounded-xl px-3 py-2 bg-white/30 backdrop-blur-sm"
+            />
+            <input
+              type="date"
+              value={dueDateFrom}
+              onChange={e => setDueDateFrom(e.target.value)}
+              title="Due date from"
+              className="text-sm border border-white/40 rounded-xl px-3 py-2 bg-white/30 backdrop-blur-sm"
+            />
+            <input
+              type="date"
+              value={dueDateTo}
+              onChange={e => setDueDateTo(e.target.value)}
+              title="Due date to"
+              className="text-sm border border-white/40 rounded-xl px-3 py-2 bg-white/30 backdrop-blur-sm"
+            />
+            <button
+              type="button"
+              onClick={() => { setPage(1); load(1); }}
+              className="px-4 py-2 bg-brand-orange text-white rounded-lg text-sm hover:bg-brand-orange-dark"
+            >
+              Apply filters
+            </button>
           </div>
         </div>
 
@@ -323,10 +471,7 @@ export default function OrgAdvancePaymentsPage() {
         ) : sales.length === 0 ? (
           <div className="text-center py-20 bg-white/40 backdrop-blur-sm rounded-xl border border-white/30">
             <CheckCircle className="w-12 h-12 text-green-400 mx-auto mb-4" />
-            <p className="text-gray-600 text-lg font-medium">No pending advance payments</p>
-            <p className="text-gray-400 text-sm mt-1">
-              {locationId ? 'No pending payments for the selected branch.' : 'All sales have been fully paid.'}
-            </p>
+            <p className="text-gray-600 text-lg font-medium">No advance payments found</p>
           </div>
         ) : (
           <>
@@ -348,7 +493,7 @@ export default function OrgAdvancePaymentsPage() {
               <table className="min-w-full divide-y divide-white/20 text-sm">
                 <thead className="bg-white/30 backdrop-blur-sm">
                   <tr>
-                    {['Sale #', 'Date', 'Due Date', 'Branch', 'Customer', 'Total', 'Paid', 'Balance Due', 'Served By', 'Status', 'Actions'].map(h => (
+                    {['Sale #', 'Date', 'Due Date', 'Branch', 'Customer', 'Total', 'Paid', 'Balance Due', 'Served By', 'Payment Status', 'Item Handover', 'Actions'].map(h => (
                       <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">
                         {h}
                       </th>
@@ -366,13 +511,13 @@ export default function OrgAdvancePaymentsPage() {
                           {sale.saleNumber}
                         </td>
                         <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
-                          {new Date(sale.createdAt).toLocaleDateString('en-LK', {
+                          {new Date(sale.createdAt).toLocaleDateString(getClientRegion().locale, {
                             day: '2-digit', month: 'short', year: 'numeric',
                           })}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           {sale.advanceDueDate
-                            ? <span className="text-amber-700 font-medium">{new Date(sale.advanceDueDate).toLocaleDateString('en-LK', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                            ? <span className="text-amber-700 font-medium">{new Date(sale.advanceDueDate).toLocaleDateString(getClientRegion().locale, { day: '2-digit', month: 'short', year: 'numeric' })}</span>
                             : <span className="text-gray-400">–</span>}
                         </td>
                         <td className="px-4 py-3 text-gray-700 whitespace-nowrap">
@@ -389,19 +534,23 @@ export default function OrgAdvancePaymentsPage() {
                           {sale.soldBy?.name ?? <span className="text-gray-400"> </span>}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                            sale.paymentStatus === 'COMPLETED' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
                             {sale.paymentStatus}
                           </span>
                         </td>
+                        <td className="px-4 py-3">
+                          <AdvanceItemRelease sale={sale} releaseItems={releaseAdvanceItems} onReleased={updateItemRelease} />
+                        </td>
                         <td className="px-4 py-3 min-w-[400px]">
                           <div className="flex items-center gap-1 flex-wrap">
-                            {/* Pay Balance   hidden once fully paid */}
-                            {balance > 0.01 && (
+                            {((balance > 0.01 && sale.paymentStatus !== 'COMPLETED') || sale.paymentStatus === 'COMPLETED') && (
                               <button
-                                onClick={() => { setPayDialog({ sale }); setPayAmount(balance.toFixed(2)); setPayHistory([]); loadPayHistory(sale.id); }}
+                                onClick={() => { setPayDialog({ sale }); setPayAmount(sale.paymentStatus === 'COMPLETED' ? '' : balance.toFixed(2)); setPayHistory([]); loadPayHistory(sale.id); }}
                                 className="flex items-center gap-1 px-2 py-1 bg-orange-500/20 border-[1px] border-orange-500/70 text-orange-500 rounded text-xs hover:bg-orange-500/30 transition-colors whitespace-nowrap"
                               >
-                                <CreditCard className="w-3 h-3" /> Pay
+                                <CreditCard className="w-3 h-3" /> {sale.paymentStatus === 'COMPLETED' ? 'Payment History' : 'Pay'}
                               </button>
                             )}
                             {/* Complete job + notify customer */}
@@ -462,27 +611,20 @@ export default function OrgAdvancePaymentsPage() {
             </div>
 
             {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex justify-center items-center gap-3 mt-4">
-                <button
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                  className="px-3 py-1.5 text-sm bg-white/40 backdrop-blur-sm border border-white/40 rounded-lg disabled:opacity-40 hover:bg-white/60"
-                >
-                  Prev
-                </button>
-                <span className="text-sm text-gray-600">
-                  Page {page} of {totalPages} &nbsp;·&nbsp; {total} total
-                </span>
-                <button
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                  className="px-3 py-1.5 text-sm bg-white/40 backdrop-blur-sm border border-white/40 rounded-lg disabled:opacity-40 hover:bg-white/60"
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <div className="mt-4 rounded-xl overflow-hidden border border-white/30 bg-white/40 backdrop-blur-sm">
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                itemsPerPage={limit}
+                totalItems={total}
+                itemsPerPageOptions={[10, 20, 50, 100]}
+                onPageChange={(p) => setPage(p)}
+                onItemsPerPageChange={(size) => {
+                  setLimit(size);
+                  setPage(1);
+                }}
+              />
+            </div>
           </>
         )}
       </div>
@@ -491,16 +633,13 @@ export default function OrgAdvancePaymentsPage() {
       {payDialog && (
         <div
           className="glass-modal-overlay overflow-y-auto"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !paying) setPayDialog(null);
-          }}
         >
           <div
             className="glass-modal-panel w-full max-w-md p-6 !overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-gray-900">Record Payment</h2>
+              <h2 className="text-lg font-bold text-gray-900">{dialogHasBalance ? 'Record Payment' : 'Payment History'}</h2>
               <button onClick={() => setPayDialog(null)} disabled={paying} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />
               </button>
@@ -533,7 +672,7 @@ export default function OrgAdvancePaymentsPage() {
                 <div className="flex justify-between">
                   <span className="text-gray-500">Balance Due Date:</span>
                   <span className="text-amber-700 font-medium">
-                    {new Date(payDialog.sale.advanceDueDate).toLocaleDateString('en-LK', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    {new Date(payDialog.sale.advanceDueDate).toLocaleDateString(getClientRegion().locale, { day: '2-digit', month: 'short', year: 'numeric' })}
                   </span>
                 </div>
               )}
@@ -560,7 +699,7 @@ export default function OrgAdvancePaymentsPage() {
                       <div>
                         <div className="font-semibold text-gray-800">{fmt(p.amount)}</div>
                         <div className="text-[11px] text-gray-400">
-                          {new Date(p.paymentDate || p.createdAt).toLocaleString('en-LK')}
+                          {new Date(p.paymentDate || p.createdAt).toLocaleString(getClientRegion().locale)}
                           {p.receivedBy?.name ? ` · ${p.receivedBy.name}` : ''}
                         </div>
                       </div>
@@ -573,7 +712,7 @@ export default function OrgAdvancePaymentsPage() {
               )}
             </div>
 
-            <div className="space-y-4">
+            <div className={dialogHasBalance ? 'space-y-4' : 'hidden'}>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Amount <span className="text-red-500">*</span>
@@ -582,7 +721,10 @@ export default function OrgAdvancePaymentsPage() {
                   type="number"
                   step="0.01"
                   min="0.01"
-                  max={Number(payDialog.sale.totalAmount) - Number(payDialog.sale.paidAmount)}
+                  max={Math.max(
+                    0.01,
+                    Number(payDialog.sale.totalAmount) - Number(payDialog.sale.paidAmount),
+                  )}
                   value={payAmount}
                   onChange={e => setPayAmount(e.target.value)}
                   className="w-full px-4 py-2 border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:ring-2 focus:ring-orange-400 focus:border-transparent text-lg font-semibold"
@@ -617,6 +759,11 @@ export default function OrgAdvancePaymentsPage() {
               </div>
             </div>
 
+            <div className="mt-5 border-t border-gray-100 pt-4">
+              <p className="mb-2 text-sm font-semibold text-gray-700">Item handover</p>
+              <AdvanceItemRelease sale={payDialog.sale} releaseItems={releaseAdvanceItems} onReleased={updateItemRelease} disabled={paying} />
+            </div>
+
             {/* ── Complete the linked Sale Job ── */}
             <div className="mt-5 pt-4 border-t border-white/20">
               <p className="text-sm font-semibold text-gray-700 mb-2">Complete job</p>
@@ -648,16 +795,18 @@ export default function OrgAdvancePaymentsPage() {
                 disabled={paying}
                 className="flex-1 px-4 py-2 border border-white/40 text-gray-700 rounded-xl hover:bg-white/30 backdrop-blur-sm disabled:opacity-50"
               >
-                Cancel
+                {dialogHasBalance ? 'Cancel' : 'Close'}
               </button>
-              <button
-                onClick={handlePayBalance}
-                disabled={paying}
-                className="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50 font-medium flex items-center justify-center gap-2"
-              >
-                {paying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
-                {paying ? 'Processing…' : 'Record Payment'}
-              </button>
+              {dialogHasBalance && (
+                <button
+                  onClick={handlePayBalance}
+                  disabled={paying}
+                  className="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50 font-medium flex items-center justify-center gap-2"
+                >
+                  {paying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
+                  {paying ? 'Processing…' : 'Record Payment'}
+                </button>
+              )}
             </div>
           </div>
         </div>

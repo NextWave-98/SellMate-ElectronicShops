@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation as useRouteLocation, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { selectBranchAsync } from '../store/authSlice';
 import {
@@ -20,7 +21,10 @@ function normalizeCode(code?: string | null): string {
  */
 export function useBranchScope() {
   const { branchCode } = useParams<{ branchCode: string }>();
+  const { key: routeKey } = useRouteLocation();
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const { applySessionUser } = useAuth();
   const user = useAppSelector(selectUser);
   const assignedBranches = useAppSelector(selectAssignedBranches);
   const tokenLocationCode = useAppSelector(selectUserLocationCode);
@@ -31,6 +35,7 @@ export function useBranchScope() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const syncKeyRef = useRef<string | null>(null);
+  const alignedRouteRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!branchCode || !user) {
@@ -43,6 +48,7 @@ export function useBranchScope() {
     const tokenCode = normalizeCode(tokenLocationCode);
 
     if (urlCode === tokenCode) {
+      alignedRouteRef.current = routeKey;
       setReady(true);
       setSyncing(false);
       setError(null);
@@ -50,7 +56,11 @@ export function useBranchScope() {
       return;
     }
 
-    const syncKey = `${user.id}:${urlCode}`;
+    // The header commits the new token before navigating. Keep this old
+    // route blocked until navigation instead of restoring its previous scope.
+    if (alignedRouteRef.current === routeKey) return;
+
+    const syncKey = `${user.id}:${routeKey}:${urlCode}`;
     if (syncKeyRef.current === syncKey) return;
     syncKeyRef.current = syncKey;
 
@@ -64,7 +74,8 @@ export function useBranchScope() {
     const syncWithBranchId = (branchId: string) =>
       dispatch(selectBranchAsync({ branchId, mode: 'branch' }))
         .unwrap()
-        .then(() => {
+        .then(({ user: nextUser }) => {
+          applySessionUser(nextUser);
           setReady(true);
           setError(null);
         })
@@ -82,9 +93,12 @@ export function useBranchScope() {
     }
 
     if (!isAdmin) {
-      setError('You are not assigned to this page');
+      // Staff never work in a branch they are not assigned to. Send them back
+      // to the branch their session is scoped to (or to the picker when it is
+      // not scoped yet) instead of leaving them on another branch's URL.
       setReady(true);
       setSyncing(false);
+      navigate(tokenCode ? `/${tokenLocationCode}/dashboard` : '/select-branch', { replace: true });
       return;
     }
 
@@ -99,9 +113,11 @@ export function useBranchScope() {
           (Array.isArray(res?.data) ? res.data : []);
         const loc = list.find((l) => normalizeCode(l.locationCode) === urlCode);
         if (!loc?.id) {
-          setError('Branch not found');
+          // Unknown code (e.g. a stale "/dashboard" link): BranchLayout keeps
+          // its spinner while the URL and token disagree, so leave this URL.
           setReady(true);
           setSyncing(false);
+          navigate(tokenCode ? `/${tokenLocationCode}/dashboard` : '/superadmin/dashboard', { replace: true });
           return;
         }
         return syncWithBranchId(loc.id);
@@ -115,8 +131,11 @@ export function useBranchScope() {
 
     return () => {
       cancelled = true;
+      // Allow the re-run to start a fresh lookup instead of bailing out on the
+      // sync key and leaving the layout stuck on its spinner.
+      syncKeyRef.current = null;
     };
-  }, [branchCode, tokenLocationCode, user, assignedBranches, isAdmin, dispatch, getAllLocations]);
+  }, [branchCode, routeKey, tokenLocationCode, user, assignedBranches, isAdmin, dispatch, getAllLocations, navigate, applySessionUser]);
 
   const isAligned =
     !branchCode ||

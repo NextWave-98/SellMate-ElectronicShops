@@ -21,7 +21,6 @@ export default function StaffFilters({
   selectedStatus,
   onStatusChange,
   selectedDepartment,
-  onDepartmentChange,
   onReset,
 }: StaffFiltersProps) {
   const hasActiveFilters = searchQuery || selectedRole || selectedStatus || selectedDepartment;

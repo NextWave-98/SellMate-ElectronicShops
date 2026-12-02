@@ -1,11 +1,18 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Wallet, CheckCircle } from 'lucide-react';
+import { openCashDrawer } from '@/lib/cashDrawerKick';
+import type { PrinterConfig } from '@/lib/printerConfig';
 
 interface CashDrawerOpenOverlayProps {
   visible: boolean;
   onDone: () => void;
   /** Auto-dismiss delay in ms (default 2800) */
   duration?: number;
+  /**
+   * Printer config for the active location. Optional  when omitted the kick
+   * falls back to any saved printer config, then to the OS default printer.
+   */
+  printerConf?: PrinterConfig | null;
 }
 
 /**
@@ -16,7 +23,22 @@ const CashDrawerOpenOverlay: React.FC<CashDrawerOpenOverlayProps> = ({
   visible,
   onDone,
   duration = 2800,
+  printerConf,
 }) => {
+  // Callers pass a freshly-parsed config object, so keep it in a ref: the
+  // kick must fire once per appearance, never again on a re-render.
+  const printerConfRef = useRef(printerConf);
+  printerConfRef.current = printerConf;
+
+  // Physically kick the drawer the moment this overlay appears. Until now the
+  // overlay only *said* the drawer was opening  nothing was ever sent to the
+  // hardware. openCashDrawer never throws and de-dupes against the kick the
+  // print path may already have fired, so this is safe to call unconditionally.
+  useEffect(() => {
+    if (!visible) return;
+    void openCashDrawer({ printerConf: printerConfRef.current });
+  }, [visible]);
+
   useEffect(() => {
     if (!visible) return;
     const t = setTimeout(onDone, duration);

@@ -1,3 +1,4 @@
+import { getCurrencyCode, getClientRegion } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Download, X, FileText, Printer, Truck, DollarSign, Clock } from 'lucide-react';
@@ -49,7 +50,7 @@ type StatementData = {
 const emptyBuckets = (): AgingBuckets => ({ '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0, total: 0 });
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const money = (n: number) =>
-  `Rs ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `${getCurrencyCode()} ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function downloadTextFile(contents: string, filename: string) {
   const blob = new Blob([contents], { type: 'text/csv;charset=utf-8' });
@@ -154,7 +155,7 @@ export default function CreditorsReport() {
     if (!activeStatement) return;
     const header = ['Date', 'Type', 'Ref', 'Debit', 'Credit', 'Running', 'Age', 'Bucket'];
     const body = activeStatement.lines.map((l) => [
-      l.date ? new Date(l.date).toLocaleDateString('en-LK') : '',
+      l.date ? new Date(l.date).toLocaleDateString(getClientRegion().locale) : '',
       l.type, l.ref, l.debit || '', l.credit || '', l.runningBalance || 0, l.ageDays ?? '', l.bucket || '',
     ].join(','));
     downloadTextFile([header.join(','), ...body].join('\n'), `creditor-${activeStatement.name.replace(/\s+/g, '-')}-${asOf}.csv`);
@@ -177,7 +178,7 @@ export default function CreditorsReport() {
       html += `<p>Total ${money(activeStatement.summary.total)} | 0–30 ${money(activeStatement.summary['0-30'])} | 30–60 ${money(activeStatement.summary['31-60'])} | 60–90 ${money(activeStatement.summary['61-90'])} | Over 90 ${money(activeStatement.summary['90+'])}</p>`;
       html += `<table><tr><th>Date</th><th>Type</th><th>Ref</th><th>Debit</th><th>Credit</th><th>Running</th><th>Age</th><th>Bucket</th></tr>`;
       activeStatement.lines.forEach((l) => {
-        html += `<tr><td>${l.date ? new Date(l.date).toLocaleDateString('en-LK') : ''}</td><td>${l.type}</td><td>${l.ref}</td><td style="text-align:right">${l.debit ? money(l.debit) : ''}</td><td style="text-align:right">${l.credit ? money(l.credit) : ''}</td><td style="text-align:right">${money(l.runningBalance || 0)}</td><td>${l.ageDays ?? ''}</td><td>${l.bucket || ''}</td></tr>`;
+        html += `<tr><td>${l.date ? new Date(l.date).toLocaleDateString(getClientRegion().locale) : ''}</td><td>${l.type}</td><td>${l.ref}</td><td style="text-align:right">${l.debit ? money(l.debit) : ''}</td><td style="text-align:right">${l.credit ? money(l.credit) : ''}</td><td style="text-align:right">${money(l.runningBalance || 0)}</td><td>${l.ageDays ?? ''}</td><td>${l.bucket || ''}</td></tr>`;
       });
       html += '</table>';
     } else return;
@@ -195,7 +196,7 @@ export default function CreditorsReport() {
         type="button"
         onClick={() => setActiveTab('summary')}
         className={`relative shrink-0 rounded-t-md border border-b-0 px-4 py-2 text-sm font-medium ${
-          activeTab === 'summary' ? 'z-10 -mb-px border-gray-300 bg-white text-[#1e3a8a]' : 'border-transparent bg-[#e8e8e8] text-gray-600'
+          activeTab === 'summary' ? 'z-10 -mb-px border-gray-300 bg-white text-brand-orange' : 'border-transparent bg-[#e8e8e8] text-gray-600'
         }`}
       >
         Summary
@@ -206,7 +207,7 @@ export default function CreditorsReport() {
           type="button"
           onClick={() => setActiveTab(tab.key)}
           className={`group relative flex shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-3 py-2 text-sm ${
-            activeTab === tab.key ? 'z-10 -mb-px border-gray-300 bg-white text-[#1e3a8a] font-medium' : 'border-transparent bg-[#e8e8e8] text-gray-600'
+            activeTab === tab.key ? 'z-10 -mb-px border-gray-300 bg-white text-brand-orange font-medium' : 'border-transparent bg-[#e8e8e8] text-gray-600'
           }`}
         >
           <span className="max-w-[140px] truncate">{tab.label}</span>
@@ -246,7 +247,7 @@ export default function CreditorsReport() {
               type="button"
               onClick={exportCsv}
               disabled={activeTab === 'summary' ? !rows.length : !activeStatement}
-              className="flex items-center gap-2 rounded-lg bg-[#1e3a8a] px-4 py-2 text-white hover:bg-[#1e3a8a]/90 disabled:opacity-50"
+              className="flex items-center gap-2 rounded-lg bg-brand-orange px-4 py-2 text-white hover:bg-brand-orange-dark disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
               {activeTab === 'summary' ? 'Export CSV' : 'Export Statement CSV'}
@@ -278,7 +279,7 @@ export default function CreditorsReport() {
               setActiveTab('summary');
               loadSummary();
             }}
-            className="rounded-lg bg-[#1e3a8a] px-4 py-2 text-sm text-white hover:bg-[#1e3a8a]/90"
+            className="rounded-lg bg-brand-orange px-4 py-2 text-sm text-white hover:bg-brand-orange-dark"
           >
             Apply
           </button>
@@ -292,7 +293,7 @@ export default function CreditorsReport() {
           <>
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-4">
-                <div className="rounded-lg bg-blue-50 p-2 text-[#1e3a8a]"><DollarSign className="h-5 w-5" /></div>
+                <div className="rounded-xl bg-brand-orange/10 p-2 text-brand-orange"><DollarSign className="h-5 w-5" /></div>
                 <div>
                   <p className="text-xs text-gray-500">Total AP</p>
                   <p className="text-lg font-bold text-gray-900">{money(totals.total)}</p>
@@ -339,7 +340,7 @@ export default function CreditorsReport() {
                       <tr key={row.supplierId} className="hover:bg-orange-50/60">
                         <td className="px-4 py-3 text-gray-500">{idx + 1}</td>
                         <td className="px-4 py-3">
-                          <button type="button" onClick={() => void openSupplierTab(row)} className="text-left font-medium text-[#2563eb] hover:underline">
+                          <button type="button" onClick={() => void openSupplierTab(row)} className="text-left font-medium text-brand-orange hover:underline">
                             {row.name}
                           </button>
                           {row.supplierCode && <p className="text-xs text-gray-400">{row.supplierCode}</p>}
@@ -396,7 +397,7 @@ export default function CreditorsReport() {
                 <tbody className="divide-y divide-gray-100">
                   {activeStatement.lines.map((line, i) => (
                     <tr key={`${line.ref}-${i}`}>
-                      <td className="px-4 py-3">{line.date ? new Date(line.date).toLocaleDateString('en-LK') : ''}</td>
+                      <td className="px-4 py-3">{line.date ? new Date(line.date).toLocaleDateString(getClientRegion().locale) : ''}</td>
                       <td className="px-4 py-3">{line.type}</td>
                       <td className="px-4 py-3">{line.ref}</td>
                       <td className="px-4 py-3 text-right">{line.debit ? money(line.debit) : ''}</td>

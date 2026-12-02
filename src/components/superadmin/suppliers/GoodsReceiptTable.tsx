@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { MoreVertical, Eye, CheckCircle, Trash2, CheckCircle2 } from 'lucide-react';
 import type { GoodsReceipt } from '../../../hooks/useGoodsReceipt';
 import Pagination from '../../common/Pagination';
 import {
@@ -51,9 +50,6 @@ const GoodsReceiptStatusBadge = ({ status }: { status: string }) => {
 
 export default function GoodsReceiptTable({
   receipts,
-  onView,
-  onApprove,
-  onDelete,
   loading = false,
   currentPage,
   itemsPerPage,
@@ -65,7 +61,7 @@ export default function GoodsReceiptTable({
   selectedReceipts = [],
   onSelectionChange,
 }: GoodsReceiptTableProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [] = useState<string | null>(null);
 
   const formatDate = (dateString: string | Date) => {
     return new Date(dateString).toLocaleDateString('en-US', {

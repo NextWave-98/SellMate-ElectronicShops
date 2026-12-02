@@ -1,6 +1,9 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, X, Package, Layers, Tag } from 'lucide-react';
 import { useProduct, type ProductItem } from '../../../hooks/useProduct';
+import { resolveProductStockQuantity } from '../../../utils/productListFilters';
 
 interface VariantPOSSearchProps {
   onSelect?: (product: ProductItem) => void;
@@ -16,7 +19,7 @@ export default function VariantPOSSearch({
   onView,
   onEdit,
   onManageVariants,
-  placeholder = 'Search: name, SKU, barcode, brand, category, tags, variants...',
+  placeholder = 'Search: name, SKU, barcode, author, brand, category, tags, variants...',
   className = '',
 }: VariantPOSSearchProps) {
   const [query, setQuery] = useState('');
@@ -110,7 +113,7 @@ export default function VariantPOSSearch({
     };
   }, []);
 
-  const getStockTotal = (product: ProductItem) => product.inventorySummary?.totalQuantity ?? 0;
+  const getStockTotal = (product: ProductItem) => resolveProductStockQuantity(product);
 
   const getStockBadgeClass = (product: ProductItem) => {
     const qty = getStockTotal(product);
@@ -219,6 +222,9 @@ export default function VariantPOSSearch({
                   {product.productCode && (
                     <span className="text-xs text-gray-400">#{product.productCode}</span>
                   )}
+                  {product.author && (
+                    <span className="text-xs text-gray-600">Author: {product.author}</span>
+                  )}
                   {product.brand && (
                     <span className="text-xs text-gray-500 font-medium">{product.brand}</span>
                   )}
@@ -250,7 +256,7 @@ export default function VariantPOSSearch({
               {/* Price + Stock */}
               <div className="flex flex-col items-end gap-1.5 shrink-0">
                 <span className="text-sm font-bold text-green-700">
-                  LKR {product.unitPrice?.toLocaleString()}
+                  {getCurrencyCode()} {formatMoneyAmount(product.unitPrice)}
                 </span>
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${getStockBadgeClass(product)}`}>
                   {getStockTotal(product)} in stock
@@ -296,7 +302,7 @@ export default function VariantPOSSearch({
         >
           <Package className="w-8 h-8 text-gray-300 mx-auto mb-2" />
           <p className="text-sm text-gray-500">No products found for "<strong>{query}</strong>"</p>
-          <p className="text-xs text-gray-400 mt-1">Try name, SKU, barcode, brand, category, tags, or variant attributes</p>
+          <p className="text-xs text-gray-400 mt-1">Try name, SKU, barcode, author, brand, category, tags, or variant attributes</p>
         </div>
       )}
     </div>

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { TrendingUp, TrendingDown, RefreshCw, PackageX, History, Calendar, Search } from 'lucide-react';
+import { matchesNameSearch } from '@/utils/nameSearch';
+import { TrendingUp, TrendingDown, RefreshCw, PackageX, History, Calendar, Search, Printer } from 'lucide-react';
+import toast from 'react-hot-toast';
 import {
   Dialog,
   DialogContent,
@@ -7,7 +9,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import LoadingSpinner from '../../common/LoadingSpinner';
+import VoucherFormatModal, { type VoucherPaperFormat } from '@/components/common/VoucherFormatModal';
+import { printVoucherHtml } from '@/utils/printVoucherHtml';
+import { useInventory } from '../../../hooks/useInventory';
 
 interface StockMovement {
   id: string;
@@ -47,10 +53,20 @@ export default function StockMovementsModal({
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<string>('');
   const [searchProduct, setSearchProduct] = useState('');
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [printMovementIds, setPrintMovementIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const inventoryHook = useInventory();
 
   useEffect(() => {
     if (isOpen) {
       loadMovements();
+      setSelectedIds(new Set());
+      setFilter('');
+      setSearchProduct('');
+    } else {
+      setIsPrintOpen(false);
+      setPrintMovementIds([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, productId, branchId]);
@@ -155,29 +171,69 @@ export default function StockMovementsModal({
   const filteredMovements = movements.filter((movement) => {
     const matchesType = !filter || movement.movementType === filter;
     const matchesProduct = !searchProduct.trim() ||
-      movement.product?.name?.toLowerCase().includes(searchProduct.toLowerCase()) ||
+      matchesNameSearch(movement.product?.name, searchProduct) ||
       movement.product?.productCode?.toLowerCase().includes(searchProduct.toLowerCase()) ||
       movement.product?.sku?.toLowerCase().includes(searchProduct.toLowerCase());
     return matchesType && matchesProduct;
   });
 
   const movementTypes = Array.from(new Set(movements.map((m) => m.movementType)));
+  const allFilteredSelected =
+    filteredMovements.length > 0 && filteredMovements.every((m) => selectedIds.has(m.id));
+
+  const toggleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedIds(new Set(filteredMovements.map((m) => m.id)));
+    } else {
+      setSelectedIds(new Set());
+    }
+  };
+
+  const toggleSelectOne = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const openPrint = (ids: string[]) => {
+    setPrintMovementIds(ids);
+    setIsPrintOpen(true);
+  };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh]  ">
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <History className="w-6 h-6 text-indigo-600" />
-            <DialogTitle>Stock Movement History</DialogTitle>
-          </div>
-        </DialogHeader>
+    <>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          // Keep history open while format picker is showing (portal is "outside" Radix)
+          if (!open && isPrintOpen) return;
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-4xl max-h-[90vh]"
+          onPointerDownOutside={(event) => {
+            if (isPrintOpen) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (isPrintOpen) event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (isPrintOpen) event.preventDefault();
+          }}
+        >
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <History className="w-6 h-6 text-indigo-600" />
+              <DialogTitle>Stock Movement History</DialogTitle>
+            </div>
+          </DialogHeader>
 
-          {/* Content */}
           <div className="px-6 py-4">
-            {/* Filters and Stats */}
             <div className="mb-4 flex flex-col gap-3">
-              {/* Item search */}
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
@@ -185,15 +241,15 @@ export default function StockMovementsModal({
                   value={searchProduct}
                   onChange={(e) => setSearchProduct(e.target.value)}
                   placeholder="Search by product name, code or SKU..."
-                  className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm"
+                  className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-orange/30 focus:border-transparent text-sm"
                 />
               </div>
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <select
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
-                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-orange/30 focus:border-transparent"
                   >
                     <option value="">All Movements</option>
                     {movementTypes.map((type) => (
@@ -203,6 +259,7 @@ export default function StockMovementsModal({
                     ))}
                   </select>
                   <button
+                    type="button"
                     onClick={loadMovements}
                     disabled={loading}
                     className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
@@ -210,14 +267,42 @@ export default function StockMovementsModal({
                     <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                     Refresh
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedIds.size > 0) {
+                        openPrint(Array.from(selectedIds));
+                      } else {
+                        openPrint([]);
+                      }
+                    }}
+                    disabled={loading || filteredMovements.length === 0}
+                    className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    <Printer className="w-4 h-4 mr-2" />
+                    {selectedIds.size > 0
+                      ? `Print Bill (${selectedIds.size})`
+                      : 'Print Bill'}
+                  </button>
                 </div>
-                <div className="text-sm text-gray-600">
-                  {filteredMovements.length} movement{filteredMovements.length !== 1 ? 's' : ''}
+                <div className="flex items-center gap-3 text-sm text-gray-600">
+                  {filteredMovements.length > 0 && (
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <Checkbox
+                        checked={allFilteredSelected}
+                        onCheckedChange={(checked) => toggleSelectAll(!!checked)}
+                      />
+                      Select all
+                    </label>
+                  )}
+                  <span>
+                    {filteredMovements.length} movement{filteredMovements.length !== 1 ? 's' : ''}
+                    {selectedIds.size > 0 ? ` · ${selectedIds.size} selected` : ''}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Movements List */}
             <div className="max-h-[500px] overflow-y-auto">
               {loading ? (
                 <div className="flex items-center justify-center py-12">
@@ -233,13 +318,24 @@ export default function StockMovementsModal({
                   {filteredMovements.map((movement) => (
                     <div
                       key={movement.id}
-                      className="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow"
+                      className={`bg-white border rounded-lg p-4 hover:shadow-md transition-shadow ${
+                        selectedIds.has(movement.id)
+                          ? 'border-indigo-300 ring-1 ring-indigo-200'
+                          : 'border-gray-200'
+                      }`}
                     >
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-start gap-3 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 flex-1 min-w-0">
+                          <Checkbox
+                            checked={selectedIds.has(movement.id)}
+                            onCheckedChange={(checked) =>
+                              toggleSelectOne(movement.id, !!checked)
+                            }
+                            className="mt-1"
+                          />
                           <div className="mt-1">{getMovementIcon(movement.movementType)}</div>
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-1">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-1 flex-wrap">
                               <span
                                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getMovementColor(
                                   movement.movementType
@@ -269,7 +365,7 @@ export default function StockMovementsModal({
                             )}
                           </div>
                         </div>
-                        <div className="text-right ml-4">
+                        <div className="text-right shrink-0">
                           <div
                             className={`text-lg font-bold ${
                               ['PURCHASE', 'TRANSFER_IN', 'ADJUSTMENT_IN', 'RETURN_FROM_CUSTOMER', 'FOUND', 'RELEASE'].includes(movement.movementType)
@@ -282,10 +378,18 @@ export default function StockMovementsModal({
                               : '-'}
                             {Math.abs(movement.quantity)}
                           </div>
-                          <div className="flex items-center text-xs text-gray-500 mt-1">
+                          <div className="flex items-center justify-end text-xs text-gray-500 mt-1">
                             <Calendar className="w-3 h-3 mr-1" />
                             {formatDate(movement.createdAt)}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => openPrint([movement.id])}
+                            className="mt-2 inline-flex items-center rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                          >
+                            <Printer className="mr-1 h-3 w-3" />
+                            Bill
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -295,11 +399,41 @@ export default function StockMovementsModal({
             </div>
           </div>
 
-          {/* Footer */}
           <div className="bg-gray-50 px-6 py-4 flex justify-end">
             <Button variant="outline" onClick={onClose}>Close</Button>
           </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+
+      <VoucherFormatModal
+        isOpen={isPrintOpen}
+        onClose={() => setIsPrintOpen(false)}
+        title="Print Stock Movement Bill"
+        onConfirm={async (format: VoucherPaperFormat) => {
+          const html = await inventoryHook.fetchStockMovementsReceiptHtml(
+            printMovementIds.length === 1
+              ? { movementId: printMovementIds[0] }
+              : printMovementIds.length > 1
+                ? { movementIds: printMovementIds.join(',') }
+                : {
+                    productId: productId || undefined,
+                    locationId: branchId || undefined,
+                    movementTypes: filter || undefined,
+                  },
+            format,
+          );
+          if (!html) {
+            toast.error('Could not load stock movement bill');
+            return;
+          }
+          if (html.includes('No stock movements found') || html.includes('No movements')) {
+            toast.error('No stock movements found for the selection');
+            return;
+          }
+          printVoucherHtml(html, format);
+          toast.success('Stock movement bill ready to print');
+        }}
+      />
+    </>
   );
 }

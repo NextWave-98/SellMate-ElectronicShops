@@ -67,7 +67,7 @@ export default function ViewGoodsReceiptModal({ isOpen, onClose, receipt }: View
   };
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-4xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="glass-modal-header flex items-center justify-between">

@@ -1,3 +1,6 @@
+import BrandModelFields from '../../components/common/BrandModelFields';
+import RepairProductFields, { type RepairDetails } from '../../components/repair-calculator/RepairProductFields';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useCallback, useEffect, useRef, type DragEvent } from 'react';
 import { compressImageToWebP } from '../../utils/compressImage';
@@ -29,10 +32,14 @@ import {
 } from 'lucide-react';
 import { useProduct } from '../../hooks/useProduct';
 import { useInventory } from '../../hooks/useInventory';
+import { useCanViewProductCost } from '../../hooks/useCanViewProductCost';
 import useWarranty, { type WarrantyCoverageItem } from '../../hooks/useWarranty';
 import WarrantyCoverageFields from '../../components/organizationadmin/products/WarrantyCoverageFields';
+import VariantBatchBuilder, { type VariantDraft } from '../../components/organizationadmin/products/VariantBatchBuilder';
+import { variantCombinationKey } from '../../utils/variantCombinations';
 import useBarcode from '../../hooks/useBarcode';
 import BarcodeScannerModal from '../../components/common/BarcodeScannerModal';
+import { planAutofill, lookupSourceLabel } from '../../lib/productAutofill';
 import AsyncSearchSelect from '../../components/common/AsyncSearchSelect';
 import useAiVision from '../../hooks/useAiVision';
 import { useProductCategory } from '../../hooks/useProductCategory';
@@ -56,6 +63,7 @@ interface VariantRow {
   attrValues: Record<string, string>;
   unitPrice: string;
   costPrice: string;
+  wholesalePrice: string;
   sku: string;
   initQty: string;
   locationId: string;
@@ -182,6 +190,7 @@ export default function AddProductPage() {
   const categoryHook = useProductCategory();
   const variantTypeHook = useProductVariantType();
   const locationHook = useLocation();
+  const canViewProductCost = useCanViewProductCost();
   const { lookupBarcodeForProduct, lookingUp: barcodeLookingUp } = useBarcode();
   const { analyzeProduct, loading: aiAnalyzing } = useAiVision();
   const aiAnalyzeInputRef = useRef<HTMLInputElement>(null);
@@ -233,14 +242,16 @@ export default function AddProductPage() {
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [brand, setBrand] = useState('');
+  const [author, setAuthor] = useState('');
   const [model, setModel] = useState('');
+  const [repairDetails, setRepairDetails] = useState<RepairDetails>({ isPart: new URLSearchParams(window.location.search).get('repairPart') === '1' });
   const [tagInput, setTagInput] = useState('');
   const [tags, setTags] = useState<string[]>([]);
 
   // ── Pricing ──────────────────────────────────────────────────────────────────
   const [unitPrice, setUnitPrice] = useState('');
   const [costPrice, setCostPrice] = useState('');
-  // Warranty. Shown only when the organization has the warranty feature on  
+  // Warranty. Shown only when the organization has the warranty feature on
   // these fields are what the warranty card is later built from, so offering
   // them to an organization that cannot issue cards is just clutter.
   const [warrantyMonths, setWarrantyMonths] = useState('');
@@ -278,8 +289,14 @@ export default function AddProductPage() {
 
   // ── Product type ──────────────────────────────────────────────────────────────
   const [isService, setIsService] = useState(false);
+  const [requiresUsedProducts, setRequiresUsedProducts] = useState(false);
+  const [isMadeToOrder, setIsMadeToOrder] = useState(false);
   // Laptops / phones: one serial per unit, checked at receiving and at the till
   const [trackSerials, setTrackSerials] = useState(false);
+  /** Default on  hide from org website without removing from POS. */
+  const [showOnWebsite, setShowOnWebsite] = useState(true);
+  /** Default off  opt into public website Featured section. */
+  const [featuredOnWebsite, setFeaturedOnWebsite] = useState(false);
   const [isReload, setIsReload] = useState(false);
   const [sellBy, setSellBy] = useState<SellBy>('UNIT');
   const [unitOfMeasure, setUnitOfMeasure] = useState<UnitOfMeasure>('PCS');
@@ -415,19 +432,71 @@ export default function AddProductPage() {
 
       if (result.source === 'external' && result.suggestion) {
         const s = result.suggestion;
-        if (s.name) setName(s.name);
-        if (s.brand) setBrand(s.brand);
-        if (s.model) setModel(s.model);
-        if (s.description) setDescription(s.description);
-        if (s.imageUrl) addImageFromUrl(s.imageUrl);
-        setCollapsed(prev => ({ ...prev, basic: false, images: s.imageUrl ? false : prev.images }));
-        toast.success('Product details loaded from barcode database');
+
+        // Precedence: user-entered value > existing product data > external API.
+        // planAutofill only returns fields that are currently empty, so nothing
+        // the user already typed is ever replaced.
+        const plan = planAutofill(
+          {
+            name,
+            brand,
+            model,
+            description,
+            categoryId,
+            hasImage: images.length > 0,
+          },
+          {
+            name: s.name,
+            brand: s.brand,
+            // The pack size ("330 ml") is the closest thing a food database has
+            // to a model, but only when the provider gave no model of its own.
+            model: s.model ?? s.quantity,
+            description: s.description,
+            // Only ever an id the backend matched to an EXISTING category of
+            // this organization   never a raw external category string.
+            categoryId: s.categoryId,
+            imageUrl: s.imageUrl,
+          }
+        );
+
+        if (plan.apply.name !== undefined) setName(plan.apply.name);
+        if (plan.apply.brand !== undefined) setBrand(plan.apply.brand);
+        if (plan.apply.model !== undefined) setModel(plan.apply.model);
+        if (plan.apply.description !== undefined) setDescription(plan.apply.description);
+        if (plan.apply.categoryId !== undefined) setCategoryId(plan.apply.categoryId);
+        if (plan.apply.imageUrl !== undefined) addImageFromUrl(plan.apply.imageUrl);
+
+        setCollapsed(prev => ({
+          ...prev,
+          basic: false,
+          images: plan.apply.imageUrl ? false : prev.images,
+        }));
+
+        const via = lookupSourceLabel(result.lookup?.source);
+        if (plan.filled.length === 0) {
+          toast.success(`Found in ${via}   your entered details were kept`);
+        } else {
+          toast.success(
+            `Filled from ${via}: ${plan.filled.join(', ')}` +
+              (plan.skipped.length > 0 ? ` (kept your ${plan.skipped.join(', ')})` : ''),
+            { duration: 5000 }
+          );
+        }
         return;
       }
 
-      toast.success('Barcode set   enter remaining details manually');
+      toast.success('Product not found   you can enter product details manually');
     },
-    [lookupBarcodeForProduct, addImageFromUrl]
+    [
+      lookupBarcodeForProduct,
+      addImageFromUrl,
+      name,
+      brand,
+      model,
+      description,
+      categoryId,
+      images,
+    ]
   );
 
   const handleBarcodeScan = useCallback(
@@ -441,11 +510,16 @@ export default function AddProductPage() {
 
   // ─── Image helpers ────────────────────────────────────────────────────────────
   const addImageUrl = () => {
+    if (images.length >= 5) {
+      toast.error('Maximum 5 images allowed');
+      return;
+    }
     const url = imageUrlInput.trim();
     if (!url) return;
     try { new URL(url); } catch { toast.error('Please enter a valid URL'); return; }
     const entry: ImageEntry = { id: uid(), url, preview: url, isLocal: false };
     setImages(prev => {
+      if (prev.length >= 5) return prev;
       const next = [...prev, entry];
       if (!primaryImageId) setPrimaryImageId(entry.id);
       return next;
@@ -464,7 +538,7 @@ export default function AddProductPage() {
     if (result.model) setModel(result.model);
     if (result.description) setDescription(result.description);
     setCollapsed((prev) => ({ ...prev, basic: false }));
-    toast.success('Product fields filled from AI — review before saving');
+    toast.success('Product fields filled from AI  review before saving');
   };
 
   const runAiAnalyzeOnFile = async (file: File) => {
@@ -583,19 +657,36 @@ export default function AddProductPage() {
   };
 
   // ─── Variant row helpers ──────────────────────────────────────────────────────
-  const addVariantRow = () => {
-    const row: VariantRow = {
+  const makeVariantRow = (patch: Partial<VariantRow> = {}): VariantRow => ({
       id: uid(),
       attrValues: {},
       unitPrice: unitPrice || '',
       costPrice: costPrice || '',
+      wholesalePrice: wholesalePrice || '',
       sku: '',
       initQty: '',
-      locationId: Array.isArray(locations) ? (locations[0]?.id || '') : '',
+      locationId: initialStockLocationId || locations[0]?.id || '',
       images: [],
       primaryImageId: null,
-    };
-    setVariantRows(prev => [...prev, row]);
+      ...patch,
+    });
+
+  const addVariantRow = () => {
+    setVariantRows(prev => [...prev, makeVariantRow()]);
+  };
+
+  const addVariantBatch = (drafts: VariantDraft[], locationId: string) => {
+    setVariantRows(prev => {
+      const keys = new Set(prev.map(row => variantCombinationKey(row.attrValues)));
+      const rows = drafts.filter(draft => {
+        const key = variantCombinationKey(draft.attrValues);
+        if (keys.has(key)) return false;
+        keys.add(key);
+        return true;
+      }).map(draft => makeVariantRow({ ...draft, locationId }));
+      return [...prev, ...rows];
+    });
+    setErrors({});
   };
 
   const updateVariantRow = (id: string, patch: Partial<VariantRow>) => {
@@ -670,14 +761,28 @@ export default function AddProductPage() {
   const validate = () => {
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = 'Product name is required';
+    if (!hasVariants && (!Number.isFinite(Number(initialStockQty)) || Number(initialStockQty) < 0)) errs.initialStock = 'Enter a valid opening quantity';
+    if (!hasVariants && Number(initialStockQty) > 0 && !initialStockLocationId) errs.initialStock = 'Select a location for opening stock';
     if (!categoryId.trim()) errs.categoryId = 'Category is required';
     if (!unitPrice || isNaN(Number(unitPrice)) || Number(unitPrice) < 0)
       errs.unitPrice = 'Valid unit price is required';
     if (hasVariants && variantRows.length === 0)
       errs.variants = 'Add at least one variant or disable the variants toggle';
-    variantRows.forEach((row, i) => {
-      if (!row.unitPrice || isNaN(Number(row.unitPrice)))
-        errs[`variant_${i}_price`] = `Variant ${i + 1}: unit price required`;
+    const combinations = new Set<string>();
+    if (hasVariants) variantRows.forEach((row, i) => {
+      if (!row.unitPrice || !Number.isFinite(Number(row.unitPrice)) || Number(row.unitPrice) < 0)
+        errs[`variant_${i}_price`] = `Variant ${i + 1}: valid unit price required`;
+      if (selectedTypes.some(type => !row.attrValues[type.name]?.trim()))
+        errs[`variant_${i}_details`] = 'Choose a value for every selected variant type';
+      const key = variantCombinationKey(row.attrValues);
+      if (combinations.has(key))
+        errs[`variant_${i}_details`] = 'This combination is already added. Keep one row per combination.';
+      combinations.add(key);
+      const qty = Number(row.initQty);
+      if (!Number.isFinite(qty) || qty < 0 || !Number.isInteger(qty))
+        errs[`variant_${i}_stock`] = 'Initial stock must be a whole number of 0 or more';
+      else if (qty > 0 && !row.locationId)
+        errs[`variant_${i}_stock`] = 'Choose a location for the initial stock';
     });
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -706,12 +811,15 @@ export default function AddProductPage() {
       const parentData: Record<string, unknown> = {
         name: name.trim(),
         unitPrice: Number(unitPrice),
+        ...(!isService && !isMadeToOrder && !hasVariants && Number(initialStockQty) > 0 ? { initialStock: { locationId: initialStockLocationId, quantity: Number(initialStockQty) } } : {}),
+        repairDetails: { ...repairDetails, isPart: repairDetails.isPart && !isService && !isReload },
         ...(description && { description }),
         ...(categoryId && { categoryId }),
         ...(brand && { brand }),
         ...(model && { model }),
         ...(sku && { sku }),
         ...(barcode && { barcode }),
+        author: author.trim() || null,
         ...(costPrice && { costPrice: Number(costPrice) }),
         // Warranty travels with the product: when one sells, the card is built
         // from exactly these values. Only sent while the feature is on, so an
@@ -742,9 +850,13 @@ export default function AddProductPage() {
         minSaleQty: Number(minSaleQty) || 1,
         qtyDecimals: Number(qtyDecimals) || 0,
         isActive: true,
+        showOnWebsite,
+        featuredOnWebsite: showOnWebsite ? featuredOnWebsite : false,
         isService,
+        requiresUsedProducts: !isReload && !hasVariants && requiresUsedProducts,
+        isMadeToOrder: !isReload && !hasVariants && requiresUsedProducts && isMadeToOrder,
         isReload,
-        trackSerials: !isService && !isReload ? trackSerials : false,
+        trackSerials: !isService && !isReload && !requiresUsedProducts ? trackSerials : false,
         ...(hasVariants && selectedTypeIds.length > 0 && {
           customAttributes: { variantTypeIds: selectedTypeIds },
         }),
@@ -781,7 +893,9 @@ export default function AddProductPage() {
           const variantData = {
             name: `${name.trim()} - ${variantName}`,
             unitPrice: Number(row.unitPrice),
+            ...(Number(row.initQty) > 0 ? { initialStock: { locationId: row.locationId, quantity: Number(row.initQty) } } : {}),
             ...(row.costPrice && { costPrice: Number(row.costPrice) }),
+            ...(row.wholesalePrice && { wholesalePrice: Number(row.wholesalePrice) }),
             ...(row.sku && { sku: row.sku }),
             parentProductId: parentId,
             variantAttributes: row.attrValues,
@@ -795,36 +909,14 @@ export default function AddProductPage() {
           };
           const variantRes = await productHook.createProduct(variantData);
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const variantId = (variantRes as any)?.data?.id;
+          if (!variantRes?.success) throw new Error('Variant and opening stock could not be saved');
 
-          // 3. Adjust initial stock if quantity > 0
-          if (variantId && row.locationId && Number(row.initQty) > 0) {
-            await productHook.adjustProductStock({
-              productId: variantId,
-              branchId: row.locationId,
-              quantity: Number(row.initQty),
-              type: 'IN',
-              reason: 'Initial stock',
-            });
-          }
+
         }
         toast.success('Product and variants created successfully!');
       } else {
         // Add initial stock for a simple (non-variant) product
-        if (parentId && !isService && initialStockLocationId && Number(initialStockQty) > 0) {
-          try {
-            await productHook.adjustProductStock({
-              productId: parentId,
-              branchId: initialStockLocationId,
-              quantity: Number(initialStockQty),
-              type: 'IN',
-              reason: 'Initial stock',
-            });
-          } catch (stockErr) {
-            console.error('Failed to add initial stock:', stockErr);
-            toast.error('Product created, but adding initial stock failed');
-          }
-        } else if (parentId && !isService && currentBranchLocationId()) {
+        if (parentId && !isService && !isMadeToOrder && Number(initialStockQty) === 0 && currentBranchLocationId()) {
           // Created from a branch with no opening stock: give it a 0-qty row at
           // this branch. Without one the branch's Products list (stock-based)
           // never showed the product it had just created, so nobody could
@@ -985,24 +1077,18 @@ export default function AddProductPage() {
                   inputClassName={errors.categoryId ? 'border-red-400' : ''}
                 />
               </Field>
-              <Field label="Brand">
+              <Field label="Author (optional)">
                 <input
                   type="text"
-                  value={brand}
-                  onChange={e => setBrand(e.target.value)}
-                  placeholder="e.g. Samsung"
+                  value={author}
+                  onChange={e => setAuthor(e.target.value)}
+                  maxLength={255}
+                  placeholder="e.g. Martin Wickramasinghe"
                   className={inputCls}
                 />
               </Field>
-              <Field label="Model">
-                <input
-                  type="text"
-                  value={model}
-                  onChange={e => setModel(e.target.value)}
-                  placeholder="e.g. S24 Ultra"
-                  className={inputCls}
-                />
-              </Field>
+              <BrandModelFields brand={brand} model={model} onChange={(b, m) => { setBrand(b); setModel(m); }} />
+              <RepairProductFields value={repairDetails} onChange={setRepairDetails} disabled={isService || isReload} />
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Product Type</label>
                 <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl border border-white/40 bg-white/30 backdrop-blur-sm">
@@ -1061,16 +1147,51 @@ export default function AddProductPage() {
                   )}
                   {isReload && (
                     <span className="text-xs text-emerald-700 font-medium">
-                      Credit balance pool   inventory amount is LKR balance
+                      Credit balance pool   inventory amount is {getCurrencyCode()} balance
                     </span>
                   )}
                   {!isService && !isReload && (
                     <label className="flex items-center gap-2 text-sm text-gray-700 ml-auto" title="Receiving must list one serial per unit, and the POS must name the serial sold">
-                      <input type="checkbox" checked={trackSerials} onChange={(e) => setTrackSerials(e.target.checked)} />
+                      <input type="checkbox" disabled={requiresUsedProducts} checked={trackSerials} onChange={(e) => setTrackSerials(e.target.checked)} />
                       Track serial / IMEI per unit
                     </label>
                   )}
                 </div>
+                {!isReload && !hasVariants && <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50/70 p-3 space-y-2">
+                  <label className="flex items-center gap-2 text-sm text-gray-800">
+                    <input type="checkbox" checked={requiresUsedProducts} onChange={e => { setRequiresUsedProducts(e.target.checked); if (e.target.checked) setTrackSerials(false); else setIsMadeToOrder(false); }} />
+                    Require used products / ingredients in Quick POS
+                  </label>
+                  {requiresUsedProducts && <>
+                    <label className="flex items-center gap-2 text-sm text-gray-800">
+                      <input type="checkbox" checked={isMadeToOrder} onChange={e => setIsMadeToOrder(e.target.checked)} />
+                      Prepared when sold (deduct ingredients only)
+                    </label>
+                    <p className="text-xs text-gray-600">Cost price is the base cost per sold unit, excluding selected ingredients. Ingredient costs are added automatically and hidden on customer bills.</p>
+                    {isMadeToOrder && <p className="text-xs text-gray-600">Base costs accrue to Production Cost Clearing; settle the actual production costs against this account to avoid charging them twice.</p>}
+                  </>}
+                </div>}
+                <label className="mt-3 flex items-center gap-2 text-sm text-gray-700" title="When off, the product stays in POS and inventory but is hidden from your public website shop">
+                  <input
+                    type="checkbox"
+                    checked={showOnWebsite}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setShowOnWebsite(on);
+                      if (!on) setFeaturedOnWebsite(false);
+                    }}
+                  />
+                  Show on website
+                </label>
+                <label className="mt-2 flex items-center gap-2 text-sm text-gray-700" title="Show this style in the public website Featured section. Requires Show on website.">
+                  <input
+                    type="checkbox"
+                    checked={featuredOnWebsite}
+                    disabled={!showOnWebsite}
+                    onChange={(e) => setFeaturedOnWebsite(e.target.checked)}
+                  />
+                  Featured on website
+                </label>
               </div>
 
               {!isService && !isReload && (
@@ -1096,7 +1217,12 @@ export default function AddProductPage() {
                       ))}
                     </div>
 
-                    {sellBy !== 'UNIT' && (
+                    {sellBy === 'UNIT' ? (
+                      <p className="mt-3 text-xs text-gray-600">
+                        Stock is counted in <strong>pcs</strong> (pieces). Quantity shown in
+                        inventory will look like <strong>3 pcs</strong>.
+                      </p>
+                    ) : (
                       <>
                         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                           <div>
@@ -1197,7 +1323,7 @@ export default function AddProductPage() {
           {/* ── Pricing & Identifiers ── */}
           <Section id="pricing" collapsed={collapsed.pricing} onToggle={() => toggle('pricing')}>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              <Field label={isReload ? 'Price per LKR (usually 1)' : sellBy === 'UNIT' ? 'Unit Price (Selling)' : `Price per ${unitOfMeasure.toLowerCase()} (Selling)`} required error={errors.unitPrice}>
+              <Field label={isReload ? `Price per ${getCurrencyCode()} (usually 1)` : sellBy === 'UNIT' ? 'Unit Price (Selling)' : `Price per ${unitOfMeasure.toLowerCase()} (Selling)`} required error={errors.unitPrice}>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
                   <input
@@ -1211,20 +1337,22 @@ export default function AddProductPage() {
                   />
                 </div>
               </Field>
-              <Field label="Cost Price">
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={costPrice}
-                    onChange={e => setCostPrice(e.target.value)}
-                    placeholder="0.00"
-                    className={inputCls + ' pl-7'}
-                  />
-                </div>
-              </Field>
+              {canViewProductCost && (
+                <Field label="Cost Price">
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={costPrice}
+                      onChange={e => setCostPrice(e.target.value)}
+                      placeholder="0.00"
+                      className={inputCls + ' pl-7'}
+                    />
+                  </div>
+                </Field>
+              )}
               <Field label="Wholesale Price">
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
@@ -1432,7 +1560,7 @@ export default function AddProductPage() {
                 <p className="text-xs text-gray-400">
                   {images.length < 5
                     ? `${images.length}/5 images · JPEG, PNG, WebP   compressed to WebP before upload`
-                    : `Remove an image to add more`}
+                    : 'Remove an image to add more'}
                 </p>
               </div>
               <input
@@ -1455,13 +1583,15 @@ export default function AddProductPage() {
                     onChange={e => setImageUrlInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && addImageUrl()}
                     placeholder="Paste image URL (https://…)"
+                    disabled={images.length >= 5}
                     className={inputCls + ' pl-9'}
                   />
                 </div>
                 <button
                   type="button"
                   onClick={addImageUrl}
-                  className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                  disabled={images.length >= 5}
+                  className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Add URL
                 </button>
@@ -1549,12 +1679,12 @@ export default function AddProductPage() {
                   <div>
                     <p className="text-sm font-semibold text-emerald-900">Reload Product   Credit Balance Pool</p>
                     <p className="text-xs text-emerald-700 mt-0.5">
-                      Inventory stores whole-LKR credit (e.g. Dialog Rs.50,000). POS reload sales deduct the sold amount from this balance.
+                      Inventory stores whole-{getCurrencyCode()} credit (e.g. Dialog Rs.50,000). POS reload sales deduct the sold amount from this balance.
                     </p>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <Field label="Min Balance (LKR)">
+                  <Field label={`Min Balance (${getCurrencyCode()})`}>
                     <input
                       type="number"
                       min="0"
@@ -1564,7 +1694,7 @@ export default function AddProductPage() {
                       className={inputCls}
                     />
                   </Field>
-                  <Field label="Reorder Level (LKR)">
+                  <Field label={`Reorder Level (${getCurrencyCode()})`}>
                     <input
                       type="number"
                       min="0"
@@ -1629,11 +1759,11 @@ export default function AddProductPage() {
                 </p>
                 <p className="mt-0.5 text-xs text-gray-500">
                   {isReload
-                    ? 'Add opening reload credit (LKR) and choose which location holds the balance.'
+                    ? `Add opening reload credit (${getCurrencyCode()}) and choose which location holds the balance.`
                     : 'Add opening stock for this product and choose where to store it.'}
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Field label={isReload ? 'Credit Amount (LKR)' : 'Quantity'}>
+                  <Field label={isReload ? `Credit Amount (${getCurrencyCode()})` : 'Quantity'}>
                     <input
                       type="number"
                       min="0"
@@ -1677,6 +1807,9 @@ export default function AddProductPage() {
               <div className="flex items-center gap-3">
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={hasVariants}
+                  aria-label="This product has variants"
                   onClick={() => {
                     setHasVariants(v => !v);
                     if (hasVariants) {
@@ -1740,6 +1873,14 @@ export default function AddProductPage() {
                   {/* Variant rows */}
                   {selectedTypeIds.length > 0 && (
                     <div className="space-y-3">
+                      <VariantBatchBuilder
+                        key={selectedTypes.map(type => type.id).join(',')}
+                        types={selectedTypes}
+                        existingAttributes={variantRows.map(row => row.attrValues)}
+                        locations={locations}
+                        defaultLocationId={initialStockLocationId || locations[0]?.id || ''}
+                        onAdd={addVariantBatch}
+                      />
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-medium text-gray-700">
                           Variant rows ({variantRows.length})
@@ -1758,7 +1899,7 @@ export default function AddProductPage() {
                         <div className="text-center py-8 bg-white/20 backdrop-blur-sm rounded-xl border border-dashed border-white/40">
                           <Layers className="w-8 h-8 text-gray-300 mx-auto mb-2" />
                           <p className="text-sm text-gray-500">
-                            Click <strong>Add Variant</strong> to create a variant row
+                            Select values above to add variants together, or use <strong>Add Variant</strong> for a single row
                           </p>
                         </div>
                       )}
@@ -1766,20 +1907,24 @@ export default function AddProductPage() {
                       {variantRows.map((row, rowIdx) => (
                         <div
                           key={row.id}
+                          role="group"
+                          aria-label={`Variant ${rowIdx + 1}`}
                           className="bg-white/30 backdrop-blur-sm border border-white/30 rounded-xl p-4 space-y-3"
                         >
                           <div className="flex items-center justify-between mb-1">
                             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                              Variant {rowIdx + 1}
+                              Variant {rowIdx + 1}{Object.values(row.attrValues).filter(Boolean).length > 0 && ` · ${selectedTypes.map(type => row.attrValues[type.name]).filter(Boolean).join(' / ')}`}
                             </span>
                             <button
                               type="button"
+                              aria-label={`Remove variant ${rowIdx + 1}`}
                               onClick={() => removeVariantRow(row.id)}
                               className="text-red-400 hover:text-red-600 transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
+                          {errors[`variant_${rowIdx}_details`] && <p className="text-xs text-red-500">{errors[`variant_${rowIdx}_details`]}</p>}
 
                           {/* Attribute inputs */}
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -1794,7 +1939,7 @@ export default function AddProductPage() {
                           </div>
 
                           {/* Price / SKU */}
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                             <div>
                               <label className="block text-xs font-medium text-gray-500 mb-1">
                                 Unit Price <span className="text-red-500">*</span>
@@ -1817,16 +1962,33 @@ export default function AddProductPage() {
                                 </p>
                               )}
                             </div>
+                            {canViewProductCost && (
+                              <div>
+                                <label className="block text-xs font-medium text-gray-500 mb-1">Cost Price</label>
+                                <div className="relative">
+                                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={row.costPrice}
+                                    onChange={e => updateVariantRow(row.id, { costPrice: e.target.value })}
+                                    placeholder="0.00"
+                                    className="w-full pl-5 pr-2 py-1.5 text-sm border border-white/40 bg-white/30 backdrop-blur-sm rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                                  />
+                                </div>
+                              </div>
+                            )}
                             <div>
-                              <label className="block text-xs font-medium text-gray-500 mb-1">Cost Price</label>
+                              <label className="block text-xs font-medium text-gray-500 mb-1">Wholesale Price</label>
                               <div className="relative">
                                 <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
                                 <input
                                   type="number"
                                   min="0"
                                   step="0.01"
-                                  value={row.costPrice}
-                                  onChange={e => updateVariantRow(row.id, { costPrice: e.target.value })}
+                                  value={row.wholesalePrice}
+                                  onChange={e => updateVariantRow(row.id, { wholesalePrice: e.target.value })}
                                   placeholder="0.00"
                                   className="w-full pl-5 pr-2 py-1.5 text-sm border border-white/40 bg-white/30 backdrop-blur-sm rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                                 />
@@ -1847,6 +2009,8 @@ export default function AddProductPage() {
                               <input
                                 type="number"
                                 min="0"
+                                step="1"
+                                aria-label={`Initial stock for variant ${rowIdx + 1}`}
                                 value={row.initQty}
                                 onChange={e => updateVariantRow(row.id, { initQty: e.target.value })}
                                 placeholder="0"
@@ -1854,6 +2018,7 @@ export default function AddProductPage() {
                               />
                             </div>
                           </div>
+                          {errors[`variant_${rowIdx}_stock`] && <p className="text-xs text-red-500">{errors[`variant_${rowIdx}_stock`]}</p>}
 
                           {/* Location for initial stock */}
                           {Number(row.initQty) > 0 && (
@@ -1881,7 +2046,7 @@ export default function AddProductPage() {
                             <div className="flex items-center gap-1.5">
                               <Image className="w-3.5 h-3.5 text-gray-400" />
                               <label className="text-xs font-medium text-gray-500">
-                                Variant Images ({row.images.length}/5)
+                                Variant Images ({row.images.length > 5 ? `${row.images.length} · remove to add` : `${row.images.length}/5`})
                               </label>
                             </div>
 
@@ -2003,7 +2168,7 @@ export default function AddProductPage() {
                   {unitPrice ? formatCurrency(Number(unitPrice)) : ' '}
                 </span>
               </div>
-              {costPrice && (
+              {canViewProductCost && costPrice && (
                 <div className="flex justify-between">
                   <span className="text-gray-500">Cost Price</span>
                   <span className="font-medium text-gray-800">{formatCurrency(Number(costPrice))}</span>

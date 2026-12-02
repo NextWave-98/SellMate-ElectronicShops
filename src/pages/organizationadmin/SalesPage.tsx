@@ -606,7 +606,7 @@ export default function SalesPage() {
     }
   };
 
-  const handleDownload = async (sale: Sale, format: 'a4' | '80mm' | '58mm') => {
+  const handleDownload = async (sale: Sale, format: 'a4' | 'a3' | '80mm' | '58mm') => {
     try {
       await downloadInvoice(sale.id.toString(), { format });
       toast.success(`Invoice downloaded (${format})`);
@@ -616,7 +616,7 @@ export default function SalesPage() {
     }
   };
 
-  const handlePrint = async (sale: Sale, format: 'a4' | '80mm' | '58mm') => {
+  const handlePrint = async (sale: Sale, format: 'a4' | 'a3' | '80mm' | '58mm') => {
     try {
       await printInvoice(sale.id.toString(), { format });
       toast.success(`Invoice sent to printer (${format})`);
@@ -1214,16 +1214,16 @@ export default function SalesPage() {
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-2">
                               <Button
-                              
-                           
+
+
                                 className="text-gray-600 border-white/40 hover:bg-white/30"
                                 onClick={() => handleViewPendingItems(sale)}
                               >
                              <Eye className="w-4 h-4 mr-1" />
                               </Button>
                               <Button
-                              
-                               
+
+
                                 className="text-orange-600 border-orange-300 hover:bg-orange-50"
                                 onClick={() => { setSelectedPendingSale(sale); setCompletePaymentModalOpen(true); }}
                               >

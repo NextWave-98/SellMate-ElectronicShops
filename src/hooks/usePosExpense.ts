@@ -9,6 +9,8 @@ export interface PosExpenseRecord {
   note?: string | null;
   status: "POSTED" | "VOID";
   createdAt: string;
+  updatedAt?: string;
+  accountingMethod?: string | null;
   createdBy?: { id: string; name?: string };
 }
 
@@ -30,9 +32,11 @@ const usePosExpense = () => {
   const { fetchData } = useFetch();
 
   const listExpenses = useCallback(
-    async (locationId: string) => {
+    async (locationId: string, date?: string) => {
+      const qs = new URLSearchParams({ locationId });
+      if (date) qs.set("date", date);
       return fetchData({
-        endpoint: `/pos/expenses?locationId=${encodeURIComponent(locationId)}`,
+        endpoint: `/pos/expenses?${qs.toString()}`,
         method: "GET",
         silent: true,
       });
@@ -45,7 +49,9 @@ const usePosExpense = () => {
       locationId: string;
       amount: number;
       category?: string;
+      accountingMethod?: string;
       note?: string;
+      date?: string;
     }) => {
       return fetchData({
         endpoint: "/pos/expenses",
@@ -68,10 +74,18 @@ const usePosExpense = () => {
     [fetchData],
   );
 
+  const updateExpense = useCallback(
+    async (id: string, payload: { amount: number; category: string; note?: string; date: string }) =>
+      fetchData({ endpoint: `/pos/expenses/${id}`, method: 'PUT', data: payload, silent: true }),
+    [fetchData],
+  );
+
   const getDaySummary = useCallback(
-    async (locationId: string) => {
+    async (locationId: string, date?: string) => {
+      const qs = new URLSearchParams({ locationId });
+      if (date) qs.set("date", date);
       return fetchData({
-        endpoint: `/pos/expenses/day-summary?locationId=${encodeURIComponent(locationId)}`,
+        endpoint: `/pos/expenses/day-summary?${qs.toString()}`,
         method: "GET",
         silent: true,
       });
@@ -79,7 +93,7 @@ const usePosExpense = () => {
     [fetchData],
   );
 
-  return { listExpenses, createExpense, voidExpense, getDaySummary };
+  return { listExpenses, createExpense, updateExpense, voidExpense, getDaySummary };
 };
 
 export default usePosExpense;

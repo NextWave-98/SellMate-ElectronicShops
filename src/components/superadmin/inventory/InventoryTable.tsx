@@ -1,8 +1,11 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import type { InventoryItem } from '../../../hooks/useInventory';
 import InventoryStatusBadge from './InventoryStatusBadge';
 import { getInventoryStatus, resolveInventoryMinStock } from '../../../utils/productListFilters';
-import { Package, MapPin, Edit, Trash2, MoreVertical, Eye, TrendingUp, TrendingDown } from 'lucide-react';
-import { useState } from 'react';
+import { formatQtyWithUnit } from '../../../utils/qty';
+import { Package, MapPin, Edit, Trash2, MoreVertical, Eye, TrendingUp, TrendingDown, Printer } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import Pagination from '../../common/Pagination';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -26,10 +29,16 @@ interface InventoryTableProps {
   inventory: InventoryItem[];
   onEdit?: (item: InventoryItem) => void;
   onDelete?: (item: InventoryItem) => void;
+  /** Delete the given rows with one confirmation */
+  onDeleteMany?: (items: InventoryItem[]) => void;
+  /** True while a delete is already running. Further delete clicks are ignored. */
+  busy?: boolean;
   onView?: (item: InventoryItem) => void;
   onAdjustStock?: (item: InventoryItem) => void;
   onTransferStock?: (item: InventoryItem) => void;
   onEditProduct?: (item: InventoryItem) => void;
+  /** Print stock-movement bill for the selected inventory rows */
+  onPrintBill?: (items: InventoryItem[]) => void;
   currentPage: number;
   itemsPerPage: number;
   totalItems: number;
@@ -42,10 +51,13 @@ export default function InventoryTable({
   inventory,
   onEdit,
   onDelete,
+  onDeleteMany,
+  busy = false,
   onView,
   onAdjustStock,
   onTransferStock,
   onEditProduct,
+  onPrintBill,
   currentPage,
   itemsPerPage,
   totalItems,
@@ -54,10 +66,16 @@ export default function InventoryTable({
   onItemsPerPageChange,
 }: InventoryTableProps) {
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
+  const wasBusy = useRef(false);
+
+  useEffect(() => {
+    if (wasBusy.current && !busy) setSelectedRows(new Set());
+    wasBusy.current = busy;
+  }, [busy]);
 
   const formatCurrency = (amount: number | undefined) => {
-    if (amount === undefined || amount === null) return 'LKR 0';
-    return `LKR ${amount.toLocaleString('en-US')}`;
+    if (amount === undefined || amount === null) return `${getCurrencyCode()} 0`;
+    return `${getCurrencyCode()} ${formatMoneyAmount(amount)}`;
   };
 
   const formatDate = (dateString: string | undefined) => {
@@ -138,6 +156,16 @@ export default function InventoryTable({
               </Button>
             </div>
             <div className="flex items-center gap-2">
+              {onPrintBill && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onPrintBill(selectedItems)}
+                  className="border-slate-300"
+                >
+                  <Printer className="w-4 h-4" /> Print Bill
+                </Button>
+              )}
               {selectedRows.size === 1 && onView && (
                 <Button variant="outline" size="sm" onClick={() => { onView(selectedItems[0]); clearSelection(); }}>
                   <Eye className="w-4 h-4" /> View
@@ -149,12 +177,18 @@ export default function InventoryTable({
                 </Button>
               )}
               {onDelete && (
-                <Button size="sm" className="bg-red-600 hover:bg-red-700 text-white" onClick={() => {
-                    selectedItems.forEach(item => onDelete(item));
-                    clearSelection();
-                  }}>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  className="bg-red-600 hover:bg-red-700 text-white"
+                  onClick={() => {
+                    if (busy) return;
+                    if (onDeleteMany) onDeleteMany(selectedItems);
+                    else onDelete(selectedItems[0]);
+                  }}
+                >
                   <Trash2 className="w-4 h-4" />
-                  Delete {selectedRows.size === 1 ? 'Item' : 'Items'}
+                  {busy ? 'Deleting…' : `Delete ${selectedRows.size === 1 ? 'item' : `${selectedRows.size} items`}`}
                 </Button>
               )}
             </div>
@@ -222,7 +256,7 @@ export default function InventoryTable({
               <TableCell>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium text-gray-900">{item.quantity} units</span>
+                      <span className="font-medium text-gray-900">{formatQtyWithUnit(item.quantity, item.product)}</span>
                       <span className="text-xs text-gray-500">
                         {calculateStockPercentage(item.quantity, (item.maxStockLevel ?? 0)).toFixed(0)}%
                       </span>
@@ -240,22 +274,53 @@ export default function InventoryTable({
                       ></div>
                     </div>
                     <div className="text-xs text-gray-500">
-                      Min: {resolveInventoryMinStock(item) || 'N/A'} | Max: {item.maxStockLevel ?? 'N/A'}
+                      Min: {resolveInventoryMinStock(item) != null ? formatQtyWithUnit(resolveInventoryMinStock(item) || 0, item.product) : 'N/A'} | Max: {item.maxStockLevel != null ? formatQtyWithUnit(item.maxStockLevel, item.product) : 'N/A'}
                     </div>
                   </div>
               </TableCell>
               <TableCell>
-                  <div className="text-xs font-semibold text-gray-900">
-                    {formatCurrency(item.quantity * (Number(item.product?.unitPrice) || 0))}
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    @{formatCurrency(Number(item.product?.unitPrice) || 0)}/unit
-                  </div>
+                  {/* Stock is worth what it COST. This column used to show
+                      quantity x SELLING price, which overstated the value of
+                      every line by its entire markup. `totalValue` and
+                      `averageCost` come from the server, which sums each FIFO
+                      layer at what that layer actually cost. */}
+                  {(() => {
+                    const apiValue = (item as any)?.totalValue;
+                    const apiAvg = (item as any)?.averageCost;
+                    const unitCost = apiAvg != null ? Number(apiAvg) : null;
+                    const value =
+                      apiValue != null ? Number(apiValue)
+                      : unitCost != null ? unitCost * Number(item.quantity || 0)
+                      : null;
+                    if (value == null) {
+                      return <div className="text-xs text-gray-400"> </div>;
+                    }
+                    return (
+                      <>
+                        <div className="text-xs font-semibold text-gray-900">
+                          {formatCurrency(value)}
+                        </div>
+                        {unitCost != null && (
+                          <div className="text-xs text-gray-500">
+                            @{formatCurrency(unitCost)}/unit cost
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
               </TableCell>
               <TableCell>
                   {(() => {
                     const sellPrice = Number(item.product?.unitPrice) || 0;
-                    const costPrice = item.product?.costPrice != null ? Number(item.product.costPrice) : null;
+                    // Prefer the server's FIFO average cost for this line's
+                    // stock. `product.costPrice` is a single current figure for
+                    // the whole catalogue and says nothing about what the units
+                    // sitting in THIS location actually cost.
+                    const apiAvg = (item as any)?.averageCost;
+                    const costPrice =
+                      apiAvg != null && Number(apiAvg) > 0 ? Number(apiAvg)
+                      : item.product?.costPrice != null ? Number(item.product.costPrice)
+                      : null;
                     const hasCost = costPrice !== null && costPrice > 0;
                     const profitPerUnit = hasCost ? sellPrice - costPrice! : null;
                     const totalProfit = hasCost ? profitPerUnit! * item.quantity : null;
@@ -346,8 +411,12 @@ export default function InventoryTable({
                     {onDelete && (
                       <>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => { onDelete(item); }} className="text-red-600">
-                          <Trash2 className="w-4 h-4 mr-2" /> Delete Item
+                        <DropdownMenuItem
+                          disabled={busy}
+                          onClick={() => { if (!busy) onDelete(item); }}
+                          className="text-red-600"
+                        >
+                          <Trash2 className="w-4 h-4 mr-2" /> {busy ? 'Deleting…' : 'Delete Item'}
                         </DropdownMenuItem>
                       </>
                     )}

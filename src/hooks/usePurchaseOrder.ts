@@ -10,12 +10,18 @@ export interface PurchaseOrderItem {
     name: string;
     productCode: string;
     unitPrice: number;
+    sellBy?: 'UNIT' | 'WEIGHT' | 'VOLUME' | 'LENGTH';
+    unitOfMeasure?: 'PCS' | 'KG' | 'G' | 'L' | 'ML' | 'M' | 'CM';
+    qtyStep?: number;
+    minSaleQty?: number;
+    qtyDecimals?: number;
+    trackSerials?: boolean;
   };
   quantity: number;
   unitPrice: number;
   discountPercent: number;
   discountAmount: number;
-  taxPercent: number;
+  taxRate: number;
   taxAmount: number;
   totalPrice: number;
   receivedQuantity: number;
@@ -26,12 +32,14 @@ export interface PurchaseOrderItem {
 
 export interface PurchaseOrder {
   id: string;
-  orderNumber: string;
+  poNumber: string;
+  importReference?: string;
   supplierId: string;
   supplier?: {
     id: string;
     name: string;
     supplierCode: string;
+    supplier_code?: string;
     phone: string;
   };
   orderDate: string;
@@ -46,6 +54,8 @@ export interface PurchaseOrder {
   totalAmount: number;
   paidAmount: number;
   dueAmount: number;
+  balanceAmount?: number;
+  paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID';
   paymentTerms?: string;
   shippingMethod?: string;
   shippingAddress?: string;
@@ -64,9 +74,13 @@ interface PurchaseOrderFilters {
   supplierId?: string;
   status?: string;
   priority?: string;
+  /** @deprecated use fromDate */
   startDate?: string;
+  /** @deprecated use toDate */
   endDate?: string;
-  sortBy?: 'orderNumber' | 'orderDate' | 'totalAmount' | 'createdAt';
+  fromDate?: string;
+  toDate?: string;
+  sortBy?: 'poNumber' | 'orderNumber' | 'orderDate' | 'totalAmount' | 'createdAt';
   sortOrder?: 'asc' | 'desc';
 }
 
@@ -99,7 +113,7 @@ interface CreatePurchaseOrderData {
     quantity: number;
     unitPrice: number;
     discountPercent?: number;
-    taxPercent?: number;
+    taxRate?: number;
     notes?: string;
   }[];
 }
@@ -108,7 +122,7 @@ interface UpdatePurchaseOrderData extends Partial<Omit<CreatePurchaseOrderData, 
   id: string;
 }
 
-interface UpdateStatLKRata {
+interface UpdateStatusData {
   status: 'DRAFT' | 'SUBMITTED' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'COMPLETED' | 'CANCELLED' | 'ON_HOLD';
   notes?: string;
 }
@@ -142,7 +156,7 @@ interface AddItemData {
   quantity: number;
   unitPrice: number;
   discountPercent?: number;
-  taxPercent?: number;
+  taxRate?: number;
   notes?: string;
 }
 
@@ -160,10 +174,16 @@ export const usePurchaseOrder = () => {
     const queryParams = new URLSearchParams();
     if (businessId) queryParams.append('businessId', businessId);
     if (filters) {
+      const mapped: Record<string, string | number> = {};
       Object.entries(filters).forEach(([key, value]) => {
-        if (value !== undefined && value !== null && value !== '') {
-          queryParams.append(key, String(value));
-        }
+        if (value === undefined || value === null || value === '') return;
+        if (key === 'startDate') mapped.fromDate = String(value);
+        else if (key === 'endDate') mapped.toDate = String(value);
+        else if (key === 'sortBy' && value === 'orderNumber') mapped.sortBy = 'poNumber';
+        else mapped[key] = value as string | number;
+      });
+      Object.entries(mapped).forEach(([key, value]) => {
+        queryParams.append(key, String(value));
       });
     }
     const endpoint = `/purchaseorders${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
@@ -199,6 +219,15 @@ export const usePurchaseOrder = () => {
     });
   }, [fetchData, businessId]);
 
+  const importPurchaseOrders = useCallback(async (csv: string) => {
+    return fetchData({
+      endpoint: '/purchaseorders/import',
+      method: 'POST',
+      data: { csv, businessId },
+      showToastOnError: false,
+    });
+  }, [fetchData, businessId]);
+
   // Update purchase order
   const updatePurchaseOrder = useCallback(async (orderData: UpdatePurchaseOrderData) => {
     const { id, ...updateData } = orderData;
@@ -220,11 +249,11 @@ export const usePurchaseOrder = () => {
   }, [fetchData]);
 
   // Update purchase order status
-  const updatePurchaseOrderStatus = useCallback(async (id: string, statLKRata: UpdateStatLKRata) => {
+  const updatePurchaseOrderStatus = useCallback(async (id: string, statusData: UpdateStatusData) => {
     return await fetchData({
       endpoint: `/purchaseorders/${id}/status`,
       method: 'PATCH',
-      data: { ...statLKRata, businessId },
+      data: { ...statusData, businessId },
       successMessage: 'Purchase order status updated successfully',
     });
   }, [fetchData, businessId]);
@@ -315,6 +344,7 @@ export const usePurchaseOrder = () => {
     supplierId: string;
     amount: number;
     paymentMethod: string;
+    accountingMethod?: string;
     paymentDate?: string;
     reference?: string;
     bankName?: string;
@@ -347,13 +377,15 @@ export const usePurchaseOrder = () => {
     purchaseOrderId?: string;
     startDate?: string;
     endDate?: string;
+    fromDate?: string;
+    toDate?: string;
   }) => {
     const queryParams = new URLSearchParams();
     if (filters) {
       Object.entries(filters).forEach(([key, value]) => {
-        if (value !== undefined && value !== null && value !== '') {
-          queryParams.append(key, String(value));
-        }
+        if (value === undefined || value === null || value === '') return;
+        const apiKey = key === 'startDate' ? 'fromDate' : key === 'endDate' ? 'toDate' : key;
+        queryParams.append(apiKey, String(value));
       });
     }
     const endpoint = `/supplier-payments${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
@@ -364,6 +396,46 @@ export const usePurchaseOrder = () => {
     });
   }, [fetchData]);
 
+  const fetchSupplierPaymentReceiptHtml = useCallback(
+    async (paymentId: string, format: 'a4' | '80mm' | '54mm' = '80mm'): Promise<string | null> => {
+      try {
+        const result = await fetchData({
+          method: 'GET',
+          endpoint: `/supplier-payments/${paymentId}/receipt/html?format=${format}`,
+          responseType: 'blob',
+          silent: true,
+        });
+        if (!result || !(result instanceof Blob)) return null;
+        const html = await (result as Blob).text();
+        if (!html?.includes('<html')) return null;
+        return html;
+      } catch {
+        return null;
+      }
+    },
+    [fetchData],
+  );
+
+  const fetchPurchaseOrderReceiptHtml = useCallback(
+    async (poId: string, format: 'a4' | '80mm' | '54mm' = '80mm'): Promise<string | null> => {
+      try {
+        const result = await fetchData({
+          method: 'GET',
+          endpoint: `/purchaseorders/${poId}/receipt/html?format=${format}`,
+          responseType: 'blob',
+          silent: true,
+        });
+        if (!result || !(result instanceof Blob)) return null;
+        const html = await (result as Blob).text();
+        if (!html?.includes('<html')) return null;
+        return html;
+      } catch {
+        return null;
+      }
+    },
+    [fetchData],
+  );
+
   return {
     // State
     purchaseOrders: data?.data as PurchaseOrder[] | undefined,
@@ -371,12 +443,13 @@ export const usePurchaseOrder = () => {
     stats: data?.data as PurchaseOrderStats | undefined,
     loading,
     error,
-    
+
     // Methods
     getAllPurchaseOrders,
     getPurchaseOrderStats,
     getPurchaseOrderById,
     createPurchaseOrder,
+    importPurchaseOrders,
     updatePurchaseOrder,
     deletePurchaseOrder,
     updatePurchaseOrderStatus,
@@ -391,6 +464,8 @@ export const usePurchaseOrder = () => {
     createSupplierPayment,
     getPurchaseOrderPayments,
     getAllSupplierPayments,
+    fetchSupplierPaymentReceiptHtml,
+    fetchPurchaseOrderReceiptHtml,
     reset,
   };
 };

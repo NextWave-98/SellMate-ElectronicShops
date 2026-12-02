@@ -1,8 +1,13 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { Package, Edit, Trash2, Eye, Layers, ChevronDown, ChevronRight, MapPin, Tag } from 'lucide-react';
 import { useState, useCallback } from 'react';
 import type { ProductItem } from '../../../hooks/useProduct';
 import { useProduct } from '../../../hooks/useProduct';
+import { useCanViewProductCost } from '../../../hooks/useCanViewProductCost';
 import Pagination from '../../common/Pagination';
+import { resolveProductStockQuantity } from '../../../utils/productListFilters';
+import { formatQtyWithUnit, formatUnitPrice } from '../../../utils/qty';
 import {
   Table,
   TableBody,
@@ -29,13 +34,13 @@ interface StockTableProps {
   onItemsPerPageChange: (itemsPerPage: number) => void;
 }
 
-export default function StockTable({ items, onEdit, onDelete, onView, onRestock, onManageVariants, currentPage, itemsPerPage, totalItems, totalPages, onPageChange, onItemsPerPageChange }: StockTableProps) {
-  const [activeMenu, setActiveMenu] = useState<string | null>(null);
+export default function StockTable({ items, onEdit, onDelete, onView, onManageVariants, currentPage, itemsPerPage, totalItems, totalPages, onPageChange, onItemsPerPageChange }: StockTableProps) {
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [variantData, setVariantData] = useState<Record<string, ProductItem[]>>({});
   const [loadingVariants, setLoadingVariants] = useState<Set<string>>(new Set());
   const productHook = useProduct();
+  const canViewProductCost = useCanViewProductCost();
 
   const toggleVariantRow = useCallback(async (item: ProductItem) => {
     const id = item.id;
@@ -62,20 +67,17 @@ export default function StockTable({ items, onEdit, onDelete, onView, onRestock,
 
   // Cost / price can be NULL on a product: show a dash, never "LKR null".
   const formatCurrency = (amount: number | string | null | undefined) => {
-    if (amount === null || amount === undefined || amount === '' || Number.isNaN(Number(amount))) return 'LKR —';
-    return `LKR ${Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (amount === null || amount === undefined || amount === '' || Number.isNaN(Number(amount))) return `${getCurrencyCode()} —`;
+    return `${getCurrencyCode()} ${formatMoneyAmount(Number(amount))}`;
   };
 
-  const toggleMenu = (itemId: string) => {
-    setActiveMenu(activeMenu === itemId ? null : itemId);
-  };
-  
+
   const getStatus = (item: ProductItem) => {
     if (item.isDiscontinued) return 'discontinued';
     if (!item.isActive) return 'inactive';
     return 'active';
   };
-  
+
   const getStatusBadge = (status: string) => {
     const styles = {
       active: 'bg-green-100 text-green-800',
@@ -249,6 +251,7 @@ export default function StockTable({ items, onEdit, onDelete, onView, onRestock,
                     </div>
                     <div className="ml-4">
                       <div className="text-sm font-medium text-gray-900">{item.name}</div>
+                      {item.author && <div className="text-xs text-gray-600">Author: {item.author}</div>}
                       <div className="text-sm text-gray-500">{item.sku}</div>
                       <div className="text-xs text-gray-400 mt-0.5">
                         {item.brand} {item.model && `- ${item.model}`}
@@ -284,26 +287,42 @@ export default function StockTable({ items, onEdit, onDelete, onView, onRestock,
                 </TableCell>
                 <TableCell>
                   <div className="text-sm">
-                    <div className="text-gray-900">Min: {item.minStockLevel}</div>
-                    <div className="text-gray-900">Max: {item.maxStockLevel}</div>
-                    <div className="text-orange-600 text-xs">Reorder: {item.reorderLevel}</div>
+                    {(() => {
+                      const onHand = resolveProductStockQuantity(item);
+                      const stockColor =
+                        onHand === 0
+                          ? 'text-red-600'
+                          : onHand <= (item.minStockLevel ?? item.reorderLevel ?? 5)
+                            ? 'text-amber-600'
+                            : 'text-green-700';
+                      return (
+                        <div className={`font-semibold ${stockColor}`}>
+                          {formatQtyWithUnit(onHand, item)} in stock
+                        </div>
+                      );
+                    })()}
+                    <div className="text-gray-900">Min: {formatQtyWithUnit(item.minStockLevel ?? 0, item)}</div>
+                    <div className="text-gray-900">Max: {formatQtyWithUnit(item.maxStockLevel ?? 0, item)}</div>
+                    <div className="text-orange-600 text-xs">Reorder: {formatQtyWithUnit(item.reorderLevel ?? 0, item)}</div>
                   </div>
                 </TableCell>
                 <TableCell>
                   <div className="text-sm">
-                    <div className="text-gray-900">Cost: {formatCurrency(item.costPrice)}</div>
+                    {canViewProductCost && (
+                      <div className="text-gray-900">Cost: {formatCurrency(item.costPrice)}</div>
+                    )}
                     {item.discountInfo ? (
                       <div className="flex flex-col mt-0.5">
-                        <span className="line-through text-gray-400 text-xs">Unit: {formatCurrency(item.unitPrice)}</span>
-                        <span className="font-semibold text-green-600">LKR {Number(item.discountInfo.effectivePrice).toFixed(2)}</span>
+                        <span className="line-through text-gray-400 text-xs">Unit: {formatUnitPrice(Number(item.unitPrice) || 0, item)}</span>
+                        <span className="font-semibold text-green-600">{formatUnitPrice(Number(item.discountInfo.effectivePrice) || 0, item)}</span>
                         <span className="inline-flex items-center text-xs mt-0.5 w-fit bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full font-medium">
                           {item.discountInfo.discountType === 'PERCENTAGE'
                             ? `${item.discountInfo.discountValue}% OFF`
-                            : `-LKR ${item.discountInfo.discountAmount.toFixed(2)}`}
+                            : `-${getCurrencyCode()} ${formatMoneyAmount(item.discountInfo.discountAmount)}`}
                         </span>
                       </div>
                     ) : (
-                      <div className="font-semibold text-green-600">Unit: {formatCurrency(item.unitPrice)}</div>
+                      <div className="font-semibold text-green-600">Unit: {formatUnitPrice(Number(item.unitPrice) || 0, item)}</div>
                     )}
                   </div>
                 </TableCell>
@@ -394,20 +413,20 @@ export default function StockTable({ items, onEdit, onDelete, onView, onRestock,
                               {/* Price */}
                               {v.discountInfo ? (
                                 <div className="flex flex-col">
-                                  <span className="line-through text-gray-400 text-xs">LKR {v.unitPrice}</span>
-                                  <span className="text-sm font-medium text-green-600 whitespace-nowrap">LKR {Number(v.discountInfo.effectivePrice).toFixed(2)}</span>
+                                  <span className="line-through text-gray-400 text-xs">{getCurrencyCode()} {formatMoneyAmount(v.unitPrice)}</span>
+                                  <span className="text-sm font-medium text-green-600 whitespace-nowrap">{getCurrencyCode()} {formatMoneyAmount(Number(v.discountInfo.effectivePrice))}</span>
                                   <span className="inline-flex items-center text-xs mt-0.5 w-fit bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full font-medium">
                                     {v.discountInfo.discountType === 'PERCENTAGE'
                                       ? `${v.discountInfo.discountValue}% OFF`
-                                      : `-LKR ${v.discountInfo.discountAmount.toFixed(2)}`}
+                                      : `-${getCurrencyCode()} ${formatMoneyAmount(v.discountInfo.discountAmount)}`}
                                   </span>
                                 </div>
                               ) : (
-                                <div className="text-sm font-medium text-green-600 whitespace-nowrap">LKR {v.unitPrice}</div>
+                                <div className="text-sm font-medium text-green-600 whitespace-nowrap">{getCurrencyCode()} {formatMoneyAmount(v.unitPrice)}</div>
                               )}
                               {/* Total stock */}
                               <div className={`text-sm font-semibold whitespace-nowrap ${stockColor}`}>
-                                {totalQty} in stock
+                                {formatQtyWithUnit(totalQty, v)} in stock
                               </div>
                               {/* Per-location */}
                               {inv && inv.locations.length > 0 && (
@@ -415,7 +434,7 @@ export default function StockTable({ items, onEdit, onDelete, onView, onRestock,
                                   {inv.locations.map(loc => (
                                     <span key={loc.locationId} className="inline-flex items-center gap-1 text-xs bg-gray-50 border border-gray-200 text-gray-600 px-2 py-0.5 rounded-md">
                                       <MapPin className="w-3 h-3 text-gray-400" />
-                                      {loc.locationName}: <span className={loc.quantity === 0 ? 'text-red-600 font-semibold ml-0.5' : 'text-gray-800 font-semibold ml-0.5'}>{loc.quantity}</span>
+                                      {loc.locationName}: <span className={loc.quantity === 0 ? 'text-red-600 font-semibold ml-0.5' : 'text-gray-800 font-semibold ml-0.5'}>{formatQtyWithUnit(loc.quantity, v)}</span>
                                     </span>
                                   ))}
                                 </div>

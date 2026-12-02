@@ -10,6 +10,8 @@ interface ProductTransferModalProps {
   onClose: () => void;
   onSuccess: () => void;
   warehouseOr: boolean | null;
+  /** When set (branch-scoped users), From location is locked to this id. */
+  lockedFromLocationId?: string;
 }
 
 interface Branch {
@@ -36,7 +38,15 @@ interface SelectedProduct {
   availableStock?: number;
 }
 
-export default function ProductTransferModal({ isOpen, onClose, onSuccess, warehouseOr }: ProductTransferModalProps) {
+type TransferMode = 'selected' | 'all';
+
+export default function ProductTransferModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  warehouseOr,
+  lockedFromLocationId,
+}: ProductTransferModalProps) {
   const productHook = useProduct();
   const locationHook = useLocation();
   const [loading, setLoading] = useState(false);
@@ -45,6 +55,7 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
   const [filteredProducts, setFilteredProducts] = useState<Product[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProducts, setSelectedProducts] = useState<SelectedProduct[]>([]);
+  const [transferMode, setTransferMode] = useState<TransferMode>('selected');
 
   const [formData, setFormData] = useState({
     fromLocationId: '',
@@ -55,14 +66,17 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
   useEffect(() => {
     if (isOpen) {
       loadInitialData();
+      if (lockedFromLocationId) {
+        setFormData((prev) => ({ ...prev, fromLocationId: lockedFromLocationId }));
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, lockedFromLocationId]);
 
   // Debounced SERVER-side product search (top 20 matches)   replaces the old
   // 1000-product prefetch + client-side filtering.
   useEffect(() => {
-    if (!searchQuery.trim()) {
+    if (!searchQuery.trim() || transferMode === 'all') {
       setFilteredProducts([]);
       return;
     }
@@ -76,25 +90,23 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
     }, 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery]);
+  }, [searchQuery, transferMode]);
 
   const loadInitialData = async () => {
     setLoadingData(true);
     try {
-      let locationResponse;
-      // Load locations
-      if (warehouseOr === false) {
-        locationResponse = await locationHook.getWarehouses();
-      } else if (warehouseOr === true) {
-        locationResponse = await locationHook.getAllLocations();
-      }
-
-      else {
-        locationResponse = await locationHook.getBranches();
-      }
+      // Always load a full active location list (default API limit is 10, which
+      // left From Branch empty when warehouses/branches were outside page 1).
+      const locationResponse = await locationHook.getAllLocations({
+        page: 1,
+        limit: 500,
+        isActive: true,
+      });
 
       if (locationResponse?.success && locationResponse?.data) {
-        const locations = Array.isArray(locationResponse.data) ? locationResponse.data : (locationResponse.data as { locations?: any[] }).locations || [];
+        const locations = Array.isArray(locationResponse.data)
+          ? locationResponse.data
+          : (locationResponse.data as { locations?: any[] }).locations || [];
         setBranches(locations as unknown as Branch[]);
       }
 
@@ -106,6 +118,22 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
       setLoadingData(false);
     }
   };
+
+  const fromLocations = warehouseOr === true
+    ? branches.filter((b) => b.locationType === 'WAREHOUSE')
+    : warehouseOr === false
+      ? branches.filter((b) => b.locationType === 'WAREHOUSE')
+      : branches.filter((b) => b.locationType !== 'WAREHOUSE');
+
+  // Fall back to all locations if the preferred filter yields nothing
+  // (e.g. org has branches but no warehouses yet).
+  const fromOptions = fromLocations.length > 0 ? fromLocations : branches;
+
+  const toOptions = branches.filter(
+    (b) =>
+      b.id !== formData.fromLocationId &&
+      (warehouseOr === true ? b.locationType !== 'WAREHOUSE' : true)
+  );
 
   const handleAddProduct = (product: Product) => {
     if (selectedProducts.find((p) => p.productId === product.id)) {
@@ -130,7 +158,7 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
   };
 
   const handleQuantityChange = (productId: string, quantity: number) => {
-    if (quantity < 1) return;
+    if (quantity < 0) return;
     setSelectedProducts(
       selectedProducts.map((p) =>
         p.productId === productId ? { ...p, quantity } : p
@@ -151,27 +179,40 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
       return;
     }
 
-    if (selectedProducts.length === 0) {
+    if (transferMode === 'selected' && selectedProducts.length === 0) {
       toast.error('Please add at least one product to transfer');
       return;
     }
 
     setLoading(true);
     try {
-      const submitData = {
-        fromLocationId: formData.fromLocationId,
-        toLocationId: formData.toLocationId,
-        notes: formData.notes || undefined,
-        products: selectedProducts.map((p) => ({
-          productId: p.productId,
-          quantity: p.quantity,
-        })),
-      };
+      const submitData =
+        transferMode === 'all'
+          ? {
+              fromLocationId: formData.fromLocationId,
+              toLocationId: formData.toLocationId,
+              notes: formData.notes || undefined,
+              transferAll: true as const,
+            }
+          : {
+              fromLocationId: formData.fromLocationId,
+              toLocationId: formData.toLocationId,
+              notes: formData.notes || undefined,
+              products: selectedProducts.map((p) => ({
+                productId: p.productId,
+                quantity: p.quantity,
+              })),
+            };
 
       const response = await productHook.bulkTransferProducts(submitData);
 
       if (response?.success) {
-        toast.success(`Successfully transferred ${selectedProducts.length} product(s)`);
+        const count = (response.data as { items?: unknown[] } | undefined)?.items?.length;
+        toast.success(
+          transferMode === 'all'
+            ? `Successfully transferred all available stock${count != null ? ` (${count} products)` : ''}`
+            : `Successfully transferred ${selectedProducts.length} product(s)`
+        );
         onSuccess();
         onClose();
         resetForm();
@@ -187,12 +228,13 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
 
   const resetForm = () => {
     setFormData({
-      fromLocationId: '',
+      fromLocationId: lockedFromLocationId || '',
       toLocationId: '',
       notes: '',
     });
     setSelectedProducts([]);
     setSearchQuery('');
+    setTransferMode('selected');
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -202,8 +244,13 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
 
   if (!isOpen) return null;
 
+  const canSubmit =
+    transferMode === 'all'
+      ? Boolean(formData.fromLocationId && formData.toLocationId)
+      : selectedProducts.length > 0;
+
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-4xl" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex items-center justify-between z-10">
           <h2 className="text-xl font-semibold text-gray-900">Transfer Products</h2>
@@ -218,6 +265,41 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
           ) : (
             <>
               <div className="space-y-6">
+                {/* Transfer mode */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Transfer mode
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTransferMode('selected')}
+                      className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                        transferMode === 'selected'
+                          ? 'border-orange-500 bg-orange-500 text-white'
+                          : 'border-gray-300 bg-white text-gray-700 hover:border-orange-300'
+                      }`}
+                    >
+                      Selected products
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferMode('all');
+                        setSelectedProducts([]);
+                        setSearchQuery('');
+                      }}
+                      className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                        transferMode === 'all'
+                          ? 'border-orange-500 bg-orange-500 text-white'
+                          : 'border-gray-300 bg-white text-gray-700 hover:border-orange-300'
+                      }`}
+                    >
+                      Entire branch inventory
+                    </button>
+                  </div>
+                </div>
+
                 {/* Branch Selection Row */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* From Branch */}
@@ -232,21 +314,17 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
                       onChange={handleChange}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
                       required
+                      disabled={!!lockedFromLocationId}
                     >
                       <option value="">Select source branch</option>
-                      
-                      {warehouseOr === true ? branches
-                        .filter(branch => branch.locationType  === "WAREHOUSE")
-                        .map(branch => (
-                          <option key={branch.id} value={branch.id}>
-                            Warehouse - {branch.name}
-                          </option>
-                        )) : branches.map((branch) => (
-                          <option key={branch.id} value={branch.id}>
-                            {branch.name}
-                          </option>
-                        ))}
-
+                      {(lockedFromLocationId
+                        ? branches.filter((b) => b.id === lockedFromLocationId)
+                        : fromOptions
+                      ).map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.locationType === 'WAREHOUSE' ? `Warehouse - ${branch.name}` : branch.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -264,124 +342,134 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
                       required
                     >
                       <option value="">Select destination branch</option>
-                      {branches.map((branch) => (
-                        <option
-                          key={branch.id}
-                          value={branch.id}
-                          disabled={branch.id === formData.fromLocationId}
-                          className={branch.locationType  !== "BRANCH"? 'hidden' : ''}
-                        >
-                          {branch.name}
+                      {toOptions.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.locationType === 'WAREHOUSE' ? `Warehouse - ${branch.name}` : branch.name}
                         </option>
                       ))}
                     </select>
                   </div>
                 </div>
 
-                {/* Product Search */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    <Package className="w-4 h-4 inline mr-1" />
-                    Search Products <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search by product code, name, or category..."
-                      className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-                    />
+                {transferMode === 'all' ? (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                    <h4 className="text-sm font-semibold text-amber-900 mb-2">Entire inventory transfer</h4>
+                    <ul className="text-sm text-amber-800 space-y-1">
+                      <li>• Moves all available stock from the source branch to the destination</li>
+                      <li>• Reserved stock (open sales/holds) stays at the source</li>
+                      <li>• Product units (pcs, g, kg, ml, l) are preserved as recorded</li>
+                      <li>• This cannot be undone in one click  verify branches carefully</li>
+                    </ul>
                   </div>
+                ) : (
+                  <>
+                    {/* Product Search */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <Package className="w-4 h-4 inline mr-1" />
+                        Search Products <span className="text-red-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search by product code, name, or category..."
+                          className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                        />
+                      </div>
 
-                  {/* Search Results Dropdown */}
-                  {searchQuery && filteredProducts.length > 0 && (
-                    <div className="mt-2 max-h-48 overflow-y-auto border border-gray-300 rounded-lg bg-white shadow-lg">
-                      {filteredProducts.map((product) => (
-                        <button
-                          key={product.id}
-                          type="button"
-                          onClick={() => handleAddProduct(product)}
-                          className="w-full text-left px-4 py-2 hover:bg-orange-50 border-b border-gray-100 last:border-0"
-                        >
-                          <div className="flex justify-between items-start">
-                            <div>
-                              <div className="font-medium text-gray-900">{product.productCode}</div>
-                              <div className="text-sm text-gray-600">{product.name}</div>
-                              {product.categoryName && (
-                                <div className="text-xs text-gray-500">{product.categoryName}</div>
-                              )}
-                            </div>
-                            <div className="text-sm text-gray-700">
-                              ${product.unitPrice}
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Selected Products Table */}
-                {selectedProducts.length > 0 && (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Selected Products ({selectedProducts.length})
-                    </label>
-                    <div className="border border-gray-300 rounded-lg overflow-hidden">
-                      <table className="min-w-full divide-y divide-gray-200">
-                        <thead className="bg-gray-50">
-                          <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                              Product Code
-                            </th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                              Product Name
-                            </th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                              Quantity
-                            </th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                              Action
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="bg-white divide-y divide-gray-200">
-                          {selectedProducts.map((product) => (
-                            <tr key={product.productId}>
-                              <td className="px-4 py-3 text-sm text-gray-900">
-                                {product.productCode}
-                              </td>
-                              <td className="px-4 py-3 text-sm text-gray-900">
-                                {product.productName}
-                              </td>
-                              <td className="px-4 py-3">
-                                <input
-                                  type="number"
-                                  min="1"
-                                  value={product.quantity}
-                                  onChange={(e) =>
-                                    handleQuantityChange(product.productId, parseInt(e.target.value) || 1)
-                                  }
-                                  className="w-24 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-                                />
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveProduct(product.productId)}
-                                  className="text-red-600 hover:text-red-800"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </td>
-                            </tr>
+                      {/* Search Results Dropdown */}
+                      {searchQuery && filteredProducts.length > 0 && (
+                        <div className="mt-2 max-h-48 overflow-y-auto border border-gray-300 rounded-lg bg-white shadow-lg">
+                          {filteredProducts.map((product) => (
+                            <button
+                              key={product.id}
+                              type="button"
+                              onClick={() => handleAddProduct(product)}
+                              className="w-full text-left px-4 py-2 hover:bg-orange-50 border-b border-gray-100 last:border-0"
+                            >
+                              <div className="flex justify-between items-start">
+                                <div>
+                                  <div className="font-medium text-gray-900">{product.productCode}</div>
+                                  <div className="text-sm text-gray-600">{product.name}</div>
+                                  {product.categoryName && (
+                                    <div className="text-xs text-gray-500">{product.categoryName}</div>
+                                  )}
+                                </div>
+                                <div className="text-sm text-gray-700">
+                                  ${product.unitPrice}
+                                </div>
+                              </div>
+                            </button>
                           ))}
-                        </tbody>
-                      </table>
+                        </div>
+                      )}
                     </div>
-                  </div>
+
+                    {/* Selected Products Table */}
+                    {selectedProducts.length > 0 && (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Selected Products ({selectedProducts.length})
+                        </label>
+                        <div className="border border-gray-300 rounded-lg overflow-x-auto">
+                          <table className="min-w-full divide-y divide-gray-200">
+                            <thead className="bg-gray-50">
+                              <tr>
+                                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                  Product Code
+                                </th>
+                                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                  Product Name
+                                </th>
+                                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                  Quantity
+                                </th>
+                                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                  Action
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="bg-white divide-y divide-gray-200">
+                              {selectedProducts.map((product) => (
+                                <tr key={product.productId}>
+                                  <td className="px-4 py-3 text-sm text-gray-900">
+                                    {product.productCode}
+                                  </td>
+                                  <td className="px-4 py-3 text-sm text-gray-900">
+                                    {product.productName}
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <input
+                                      type="number"
+                                      min="0.001"
+                                      step="any"
+                                      value={product.quantity}
+                                      onChange={(e) =>
+                                        handleQuantityChange(product.productId, parseFloat(e.target.value) || 0)
+                                      }
+                                      className="w-24 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                                    />
+                                  </td>
+                                  <td className="px-4 py-3 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveProduct(product.productId)}
+                                      className="text-red-600 hover:text-red-800"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {/* Notes */}
@@ -425,9 +513,13 @@ export default function ProductTransferModal({ isOpen, onClose, onSuccess, wareh
                 <button
                   type="submit"
                   className="px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 disabled:bg-orange-300"
-                  disabled={loading || selectedProducts.length === 0}
+                  disabled={loading || !canSubmit}
                 >
-                  {loading ? 'Transferring...' : `Transfer ${selectedProducts.length} Product(s)`}
+                  {loading
+                    ? 'Transferring...'
+                    : transferMode === 'all'
+                      ? 'Transfer entire inventory'
+                      : `Transfer ${selectedProducts.length} Product(s)`}
                 </button>
               </div>
             </>

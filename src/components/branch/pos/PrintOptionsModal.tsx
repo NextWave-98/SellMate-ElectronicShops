@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type PaperFormat = "a4" | "80mm" | "58mm";
+export type PaperFormat = "a4" | "a3" | "80mm" | "58mm";
 
 export interface PrinterProfile {
   id: string;
@@ -48,7 +48,7 @@ const PRINTERS: PrinterProfile[] = [
     brand: "Epson",
     description:
       "Professional 80mm thermal • USB / LAN / Serial • Auto-cutter • ESC/POS",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
     badge: "🏆 Popular",
     badgeColor: "bg-yellow-100 text-yellow-800",
@@ -59,7 +59,7 @@ const PRINTERS: PrinterProfile[] = [
     brand: "Xprinter",
     description:
       "Budget 80mm thermal • USB / LAN • ESC/POS • Good for small shops",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
     badge: "💰 Budget",
     badgeColor: "bg-green-100 text-green-800",
@@ -70,7 +70,7 @@ const PRINTERS: PrinterProfile[] = [
     brand: "Bixolon",
     description:
       "High-speed 80mm • USB / Serial / Ethernet • Strong driver support",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
     badge: "⚡ High-speed",
     badgeColor: "bg-blue-100 text-blue-800",
@@ -80,7 +80,7 @@ const PRINTERS: PrinterProfile[] = [
     name: "ZKTeco ZKP8001",
     brand: "ZKTeco",
     description: "Affordable USB thermal • Simple billing • ESC/POS",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
     badge: "🔌 Simple",
     badgeColor: "bg-purple-100 text-purple-800",
@@ -91,19 +91,19 @@ const PRINTERS: PrinterProfile[] = [
     brand: "Sunmi",
     description:
       "Cloud / Wi-Fi printing • Print from mobile or web • Modern POS",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
     badge: "📶 Cloud",
     badgeColor: "bg-teal-100 text-teal-800",
   },
   {
     id: "generic-a4",
-    name: "Generic A4 Printer",
+    name: "Generic A4 / A3 Printer",
     brand: "Any",
-    description: "Standard office / inkjet / laser • Full-page A4 invoice",
-    supportedFormats: ["a4"],
+    description: "Standard office / inkjet / laser • Full-page A4 or A3 invoice",
+    supportedFormats: ["a4", "a3"],
     defaultFormat: "a4",
-    badge: "📄 A4",
+    badge: "📄 A4/A3",
     badgeColor: "bg-gray-100 text-gray-700",
   },
   {
@@ -123,6 +123,7 @@ const FORMAT_LABELS: Record<
   { label: string; detail: string; icon: string }
 > = {
   a4: { label: "A4", detail: "210 × 297 mm – full invoice", icon: "📄" },
+  a3: { label: "A3", detail: "297 × 420 mm – large invoice", icon: "📄" },
   "80mm": {
     label: "80mm",
     detail: "80 mm receipt – standard thermal",
@@ -211,7 +212,6 @@ const PrintOptionsModal: React.FC<PrintOptionsModalProps> = ({
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-        onClick={onClose}
       />
 
       {/* Modal */}

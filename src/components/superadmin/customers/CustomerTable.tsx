@@ -18,8 +18,8 @@ import {
 interface CustomerTableProps {
   customers: Customer[];
   onView: (customer: Customer) => void;
-  onEdit: (customer: Customer) => void;
-  onDelete: (customer: Customer) => void;
+  onEdit?: (customer: Customer) => void;
+  onDelete?: (customer: Customer) => void;
   currentPage: number;
   itemsPerPage: number;
   totalItems: number;
@@ -31,16 +31,16 @@ interface CustomerTableProps {
   onSelectionChange?: (customers: Customer[]) => void;
 }
 
-export default function CustomerTable({ 
-  customers, 
-  onView, 
-  onEdit, 
-  onDelete, 
-  currentPage, 
-  itemsPerPage, 
-  totalItems, 
-  totalPages, 
-  onPageChange, 
+export default function CustomerTable({
+  customers,
+  onView,
+  onEdit,
+  onDelete,
+  currentPage,
+  itemsPerPage,
+  totalItems,
+  totalPages,
+  onPageChange,
   onItemsPerPageChange,
   selectable = false,
   selectedCustomers = [],
@@ -135,12 +135,16 @@ export default function CustomerTable({
                   <Button variant="ghost" size="sm" onClick={() => onView(customer)} title="View">
                     <Eye className="w-4 h-4 text-blue-600" />
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => onEdit(customer)} title="Edit">
-                    <Edit className="w-4 h-4 text-green-600" />
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => onDelete(customer)} title="Delete">
-                    <Trash2 className="w-4 h-4 text-red-600" />
-                  </Button>
+                  {onEdit && (
+                    <Button variant="ghost" size="sm" onClick={() => onEdit(customer)} title="Edit">
+                      <Edit className="w-4 h-4 text-green-600" />
+                    </Button>
+                  )}
+                  {onDelete && (
+                    <Button variant="ghost" size="sm" onClick={() => onDelete(customer)} title="Delete">
+                      <Trash2 className="w-4 h-4 text-red-600" />
+                    </Button>
+                  )}
                 </div>
               </TableCell>
             </TableRow>

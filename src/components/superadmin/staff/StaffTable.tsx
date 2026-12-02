@@ -128,7 +128,16 @@ export default function StaffTable({
                   </div>
                 </div>
               </TableCell>
-              <TableCell><StaffRoleBadge role={member.role} /></TableCell>
+              <TableCell>
+                <div className="flex flex-col gap-1 items-start">
+                  <StaffRoleBadge role={member.role} />
+                  {member.isTechnician && (
+                    <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+                      Technician
+                    </span>
+                  )}
+                </div>
+              </TableCell>
               <TableCell>
                 <div className="text-gray-900">{member.location?.name || 'Not Assigned'}</div>
                 <div className="text-xs text-gray-500 flex items-center mt-1">

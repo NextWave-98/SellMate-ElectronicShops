@@ -6,7 +6,11 @@ export const ReportType = {
   CUSTOMER_ANALYSIS : 'customer_analysis',
   SHOP_PERFORMANCE : 'shop_performance',
   JOBSHEET : 'jobsheet',
+  PAYMENT_METHOD : 'payment_method',
   STOCK_LOSS : 'stock_loss',
+  CASH_DRAWER : 'cash_drawer',
+  RETURNS : 'returns',
+  EXPENSES : 'expenses',
 } as const;
 
 export type ReportType = (typeof ReportType)[keyof typeof ReportType];
@@ -16,6 +20,8 @@ export const ReportPeriod = {
   WEEK : 'week',
   MONTH : 'month',
   QUARTER : 'quarter',
+  FISCAL_QUARTER:'fiscal_quarter',
+  FISCAL_YEAR:'fiscal_year',
   YEAR : 'year',
   CUSTOM : 'custom',
 } as const;
@@ -37,30 +43,55 @@ export const DateBasis = {
 } as const;
 
 export type DateBasis = (typeof DateBasis)[keyof typeof DateBasis];
-export const dateBasisLabels: Record<DateBasis, string> = { created: 'Created date', updated: 'Updated date', activity: 'Activity / accounting date' };
+
+export const dateBasisLabels: Record<DateBasis, string> = {
+  created: 'Created date',
+  updated: 'Updated date',
+  activity: 'Activity / accounting date',
+};
 
 export interface SalesReport {
   period: string;
-  totalSales: number;
-  totalRevenue: number;
-  totalProfit: number;
-  profitMargin: number;
-  averageOrderValue: number;
+  salesView?: SalesView;
+  summary: {
+    totalSales: number;
+    totalRevenue: number;
+    totalPaid: number;
+    totalRefunded: number;
+    netRevenue: number;
+    totalProfit: number;
+    profitMargin: number;
+    averageOrderValue: number;
+  };
   topProducts: Array<{
+    productId: string;
     productName: string;
+    sku: string;
+    category: string;
     quantity: number;
+    avgUnitPrice: number;
     revenue: number;
+    cogs: number;
+    profit: number;
+    profitMargin: number | string;
+    orderCount: number;
+    sales: number;
   }>;
-  topShops: Array<{
-    shopName: string;
+  itemWise?: SalesReport['topProducts'];
+  topLocations: Array<{
+    locationId: string;
+    locationName: string;
     sales: number;
     revenue: number;
+    profit: number;
   }>;
   salesByDay: Array<{
     date: string;
     sales: number;
     revenue: number;
   }>;
+  orders?: Array<Record<string, unknown>>;
+  saleTransactions?: Array<Record<string, unknown>>;
 }
 
 export interface ProfitLossReport {

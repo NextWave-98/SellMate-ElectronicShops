@@ -192,6 +192,8 @@ const useOrgSales = () => {
       limit?: number;
       locationId?: string;
       paymentMethod?: string;
+      staffId?: string;
+      productIds?: string;
     }) => {
       const queryParams = new URLSearchParams();
       if (filters?.search) queryParams.append('search', filters.search);
@@ -208,6 +210,8 @@ const useOrgSales = () => {
       if (filters?.limit) queryParams.append('limit', filters.limit.toString());
       if (filters?.locationId) queryParams.append('locationId', filters.locationId);
       if (filters?.paymentMethod) queryParams.append('paymentMethod', filters.paymentMethod);
+      if (filters?.staffId) queryParams.append('staffId', filters.staffId);
+      if (filters?.productIds) queryParams.append('productIds', filters.productIds);
       const qs = queryParams.toString();
       return await baseFetchData({
         endpoint: qs ? `/sales/all-orders?${qs}` : '/sales/all-orders',
@@ -230,6 +234,8 @@ const useOrgSales = () => {
       updatedAtTo?: string;
       locationId?: string;
       paymentMethod?: string;
+      staffId?: string;
+      productIds?: string;
     }) => {
       const queryParams = new URLSearchParams();
       if (filters?.search) queryParams.append('search', filters.search);
@@ -242,6 +248,8 @@ const useOrgSales = () => {
       if (filters?.updatedAtTo) queryParams.append('updatedAtTo', filters.updatedAtTo);
       if (filters?.locationId) queryParams.append('locationId', filters.locationId);
       if (filters?.paymentMethod) queryParams.append('paymentMethod', filters.paymentMethod);
+      if (filters?.staffId) queryParams.append('staffId', filters.staffId);
+      if (filters?.productIds) queryParams.append('productIds', filters.productIds);
       const qs = queryParams.toString();
       return await baseFetchData({
         endpoint: qs ? `/sales/all-orders/summary?${qs}` : '/sales/all-orders/summary',
@@ -278,4 +286,3 @@ const useOrgSales = () => {
 };
 
 export default useOrgSales;
-

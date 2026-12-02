@@ -1,0 +1,4 @@
+Before: 544 diagnostics
+After: 396 diagnostics
+New diagnostic messages: 0
+Full type check still fails on legacy errors.

@@ -194,6 +194,8 @@ const useBranchSales = () => {
       page?: number;
       limit?: number;
       paymentMethod?: string;
+      staffId?: string;
+      productIds?: string;
     }) => {
       const queryParams = new URLSearchParams();
       if (filters?.search) queryParams.append('search', filters.search);
@@ -209,6 +211,8 @@ const useBranchSales = () => {
       if (filters?.page) queryParams.append('page', filters.page.toString());
       if (filters?.limit) queryParams.append('limit', filters.limit.toString());
       if (filters?.paymentMethod) queryParams.append('paymentMethod', filters.paymentMethod);
+      if (filters?.staffId) queryParams.append('staffId', filters.staffId);
+      if (filters?.productIds) queryParams.append('productIds', filters.productIds);
       const qs = queryParams.toString();
       return await baseFetchData({
         endpoint: qs ? `/sales/branch/all-orders?${qs}` : '/sales/branch/all-orders',
@@ -230,6 +234,8 @@ const useBranchSales = () => {
       updatedAtFrom?: string;
       updatedAtTo?: string;
       paymentMethod?: string;
+      staffId?: string;
+      productIds?: string;
     }) => {
       const queryParams = new URLSearchParams();
       if (filters?.search) queryParams.append('search', filters.search);
@@ -241,6 +247,8 @@ const useBranchSales = () => {
       if (filters?.updatedAtFrom) queryParams.append('updatedAtFrom', filters.updatedAtFrom);
       if (filters?.updatedAtTo) queryParams.append('updatedAtTo', filters.updatedAtTo);
       if (filters?.paymentMethod) queryParams.append('paymentMethod', filters.paymentMethod);
+      if (filters?.staffId) queryParams.append('staffId', filters.staffId);
+      if (filters?.productIds) queryParams.append('productIds', filters.productIds);
       const qs = queryParams.toString();
       return await baseFetchData({
         endpoint: qs ? `/sales/branch/all-orders/summary?${qs}` : '/sales/branch/all-orders/summary',
@@ -303,4 +311,3 @@ const useBranchSales = () => {
 };
 
 export default useBranchSales;
-

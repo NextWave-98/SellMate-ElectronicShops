@@ -1,8 +1,11 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import useCashDrawer, { type CashDrawerRecord, type DayBalanceSummary } from '../../hooks/useCashDrawer';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useCanViewCashDrawerBalance } from '../../hooks/useCanViewCashDrawerBalance';
 import { PERMISSIONS } from '../../store/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -41,6 +44,7 @@ import {
   History,
   Landmark,
   Loader2,
+  Printer,
   RefreshCw,
   ShoppingCart,
   Smartphone,
@@ -48,6 +52,9 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import DenominationCounter, { sumDenominations } from '@/components/common/DenominationCounter';
+import VoucherFormatModal, { type VoucherPaperFormat } from '@/components/common/VoucherFormatModal';
+import { printVoucherHtml } from '@/utils/printVoucherHtml';
 import toast from 'react-hot-toast';
 import { format, isValid } from 'date-fns';
 
@@ -55,7 +62,7 @@ import { format, isValid } from 'date-fns';
 // Helpers
 // ─────────────────────────────────────────────────────
 const fmt = (n: number | null | undefined) =>
-  n == null ? ' ' : `Rs. ${Number(n).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`;
+  n == null ? ' ' : `${getCurrencyCode()} ${formatMoneyAmount(Number(n))}`;
 
 const varianceBadge = (variance: number | null) => {
   if (variance == null) return null;
@@ -102,7 +109,19 @@ function StatCard({
   );
 }
 
-function PaymentBar({ label, icon, amount, total }: { label: string; icon: React.ReactNode; amount: number; total: number }) {
+function PaymentBar({
+  label,
+  icon,
+  amount,
+  total,
+  hideAmount = false,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  amount: number;
+  total: number;
+  hideAmount?: boolean;
+}) {
   const pct = total > 0 ? Math.round((amount / total) * 100) : 0;
   return (
     <div className="space-y-1.5">
@@ -112,11 +131,15 @@ function PaymentBar({ label, icon, amount, total }: { label: string; icon: React
           <span>{label}</span>
         </div>
         <div className="text-right">
-          <span className="font-semibold text-gray-900">{fmt(amount)}</span>
-          <span className="text-gray-400 ml-1.5">({pct}%)</span>
+          <span className="font-semibold text-gray-900">
+            {hideAmount ? '—' : fmt(amount)}
+          </span>
+          {!hideAmount && (
+            <span className="text-gray-400 ml-1.5">({pct}%)</span>
+          )}
         </div>
       </div>
-      <Progress value={pct} className="h-2" />
+      {!hideAmount && <Progress value={pct} className="h-2" />}
     </div>
   );
 }
@@ -127,9 +150,20 @@ function PaymentBar({ label, icon, amount, total }: { label: string; icon: React
 export default function CashDrawerPage() {
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
+  const canViewCashBalance = useCanViewCashDrawerBalance();
   const canViewHistory = hasPermission(PERMISSIONS.SALES_READ);
+  const money = (n: number | null | undefined) =>
+    canViewCashBalance ? fmt(n) : '—';
   const locationId: string = (user as any)?.locationId || (user as any)?.branchId || '';
-  const { openDrawer, closeDrawer, getActiveDrawer, getDayBalance, getDrawerHistory, loading } = useCashDrawer();
+  const {
+    openDrawer,
+    closeDrawer,
+    fetchDrawerReceiptHtml,
+    getActiveDrawer,
+    getDayBalance,
+    getDrawerHistory,
+    loading,
+  } = useCashDrawer();
 
   // State
   const [activeDrawer, setActiveDrawer] = useState<CashDrawerRecord | null>(null);
@@ -147,6 +181,10 @@ export default function CashDrawerPage() {
   const [closingBalance, setClosingBalance] = useState('');
   const [drawerNotes, setDrawerNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [useDenoms, setUseDenoms] = useState(false);
+  const [denomCounts, setDenomCounts] = useState<Record<string, number>>({});
+  const [receiptDrawerId, setReceiptDrawerId] = useState<string | null>(null);
+  const [isReceiptFormatOpen, setIsReceiptFormatOpen] = useState(false);
 
   // ── Data fetchers ──────────────────────────────────
   const loadActiveDrawer = useCallback(async () => {
@@ -196,15 +234,19 @@ export default function CashDrawerPage() {
 
   // ── Handlers ──────────────────────────────────────
   const handleOpenDrawer = async () => {
-    const amount = parseFloat(openingBalance);
+    const amount = useDenoms ? sumDenominations(denomCounts) : parseFloat(openingBalance);
     if (isNaN(amount) || amount < 0) { toast.error('Enter a valid opening balance.'); return; }
     setSubmitting(true);
     try {
-      await openDrawer(locationId, amount, drawerNotes || undefined);
+      await openDrawer(locationId, amount, drawerNotes || undefined, {
+        openingDenominations: useDenoms ? denomCounts : undefined,
+      });
       toast.success('Cash drawer opened successfully.');
       setOpenDialog(null);
       setOpeningBalance('');
       setDrawerNotes('');
+      setUseDenoms(false);
+      setDenomCounts({});
       await loadAll();
     } catch {
       toast.error('Failed to open drawer. Please try again.');
@@ -215,15 +257,19 @@ export default function CashDrawerPage() {
 
   const handleCloseDrawer = async () => {
     if (!activeDrawer) return;
-    const amount = parseFloat(closingBalance);
+    const amount = useDenoms ? sumDenominations(denomCounts) : parseFloat(closingBalance);
     if (isNaN(amount) || amount < 0) { toast.error('Enter a valid closing balance.'); return; }
     setSubmitting(true);
     try {
-      await closeDrawer(activeDrawer.id, amount, drawerNotes || undefined);
+      await closeDrawer(activeDrawer.id, amount, drawerNotes || undefined, {
+        closingDenominations: useDenoms ? denomCounts : undefined,
+      });
       toast.success('Cash drawer closed successfully.');
       setOpenDialog(null);
       setClosingBalance('');
       setDrawerNotes('');
+      setUseDenoms(false);
+      setDenomCounts({});
       await loadAll();
     } catch {
       toast.error('Failed to close drawer. Please try again.');
@@ -342,8 +388,8 @@ export default function CashDrawerPage() {
               {activeDrawer && (
                 <p className="text-sm text-gray-500 mt-0.5">
                   {isDrawerOpen
-                    ? `Opened by ${activeDrawer.openedBy?.name} at ${openedDate && isValid(openedDate) ? format(openedDate, 'HH:mm, dd MMM yyyy') : ' '}`
-                    : `Closed by ${activeDrawer.closedBy?.name ?? ' '} at ${closedDate && isValid(closedDate) ? format(closedDate, 'HH:mm, dd MMM yyyy') : ' '}`}
+                    ? `Opened by ${(typeof activeDrawer.openedBy === "string" ? activeDrawer.openedBy : activeDrawer.openedBy?.name) ?? " "} at ${openedDate && isValid(openedDate) ? format(openedDate, 'HH:mm, dd MMM yyyy') : ' '}`
+                    : `Closed by ${(typeof activeDrawer.closedBy === "string" ? activeDrawer.closedBy : activeDrawer.closedBy?.name) ?? " "} at ${closedDate && isValid(closedDate) ? format(closedDate, 'HH:mm, dd MMM yyyy') : ' '}`}
                 </p>
               )}
             </div>
@@ -351,7 +397,7 @@ export default function CashDrawerPage() {
           {activeDrawer && (
             <div className="text-right">
               <p className="text-xs text-gray-500">Opening Balance</p>
-              <p className="text-lg font-bold text-gray-900">{fmt(activeDrawer.openingBalance)}</p>
+              <p className="text-lg font-bold text-gray-900">{money(activeDrawer.openingBalance)}</p>
             </div>
           )}
         </CardContent>
@@ -372,7 +418,7 @@ export default function CashDrawerPage() {
           </TabsList>
         ) : (
           <div className="mb-4 flex items-center gap-2 text-base font-semibold text-gray-900">
-           
+
           </div>
         )}
 
@@ -402,27 +448,27 @@ export default function CashDrawerPage() {
                 <StatCard
                   icon={<Banknote size={18} />}
                   label="Opening Balance"
-                  value={fmt(dayBalance.cashFlow.openingBalance)}
+                  value={money(dayBalance.cashFlow.openingBalance)}
                   accent="blue"
                 />
                 <StatCard
                   icon={<ShoppingCart size={18} />}
                   label="Total Sales"
-                  value={fmt(dayBalance.todaySales.totalRevenue)}
+                  value={money(dayBalance.todaySales.totalRevenue)}
                   sub={`${dayBalance.todaySales.totalSalesCount} transactions`}
                   accent="green"
                 />
                 <StatCard
                   icon={<TrendingUp size={18} />}
                   label="POS Sales"
-                  value={fmt(dayBalance.todaySales.totalPOSRevenue)}
+                  value={money(dayBalance.todaySales.totalPOSRevenue)}
                   sub={`${dayBalance.todaySales.totalPOSSalesCount} POS transactions`}
                   accent="purple"
                 />
                 <StatCard
                   icon={<Wallet size={18} />}
                   label="Expected Cash"
-                  value={fmt(dayBalance.cashFlow.totalExpectedCash)}
+                  value={money(dayBalance.cashFlow.totalExpectedCash)}
                   sub="Opening + Cash received"
                   accent="amber"
                 />
@@ -440,25 +486,31 @@ export default function CashDrawerPage() {
                   <CardContent className="space-y-3">
                     <div className="flex justify-between py-2 border-b border-dashed border-gray-100">
                       <span className="text-sm text-gray-600">Opening Balance</span>
-                      <span className="font-semibold">{fmt(dayBalance.cashFlow.openingBalance)}</span>
+                      <span className="font-semibold">{money(dayBalance.cashFlow.openingBalance)}</span>
                     </div>
                     <div className="flex justify-between py-2 border-b border-dashed border-gray-100">
                       <span className="text-sm text-gray-600">Cash Sales Received</span>
-                      <span className="font-semibold text-green-700">+{fmt(dayBalance.cashFlow.cashSalesReceived)}</span>
+                      <span className="font-semibold text-green-700">
+                        {canViewCashBalance
+                          ? `+${fmt(dayBalance.cashFlow.cashSalesReceived)}`
+                          : '—'}
+                      </span>
                     </div>
                     <div className="flex justify-between py-2 border-b border-gray-200">
                       <span className="text-sm font-medium text-gray-800">Expected Closing Cash</span>
-                      <span className="font-bold text-gray-900">{fmt(dayBalance.cashFlow.totalExpectedCash)}</span>
+                      <span className="font-bold text-gray-900">{money(dayBalance.cashFlow.totalExpectedCash)}</span>
                     </div>
                     {dayBalance.cashFlow.closingBalance != null && (
                       <>
                         <div className="flex justify-between py-2">
                           <span className="text-sm text-gray-600">Actual Closing Balance</span>
-                          <span className="font-semibold">{fmt(dayBalance.cashFlow.closingBalance)}</span>
+                          <span className="font-semibold">{money(dayBalance.cashFlow.closingBalance)}</span>
                         </div>
                         <div className="flex justify-between items-center py-2">
                           <span className="text-sm font-medium text-gray-800">Variance</span>
-                          {varianceBadge(dayBalance.cashFlow.variance)}
+                          {canViewCashBalance
+                            ? varianceBadge(dayBalance.cashFlow.variance)
+                            : '—'}
                         </div>
                       </>
                     )}
@@ -479,24 +531,28 @@ export default function CashDrawerPage() {
                       icon={<Banknote size={14} className="text-green-600" />}
                       amount={dayBalance.paymentBreakdown.cash}
                       total={totalPayments}
+                      hideAmount={!canViewCashBalance}
                     />
                     <PaymentBar
                       label="Card"
                       icon={<CreditCard size={14} className="text-blue-600" />}
                       amount={dayBalance.paymentBreakdown.card}
                       total={totalPayments}
+                      hideAmount={!canViewCashBalance}
                     />
                     <PaymentBar
                       label="Bank Transfer"
                       icon={<Landmark size={14} className="text-purple-600" />}
                       amount={dayBalance.paymentBreakdown.bankTransfer}
                       total={totalPayments}
+                      hideAmount={!canViewCashBalance}
                     />
                     <PaymentBar
                       label="Mobile / Online"
                       icon={<Smartphone size={14} className="text-amber-600" />}
                       amount={dayBalance.paymentBreakdown.mobilePayment}
                       total={totalPayments}
+                      hideAmount={!canViewCashBalance}
                     />
                     {dayBalance.paymentBreakdown.other > 0 && (
                       <PaymentBar
@@ -504,12 +560,13 @@ export default function CashDrawerPage() {
                         icon={<Wallet size={14} className="text-gray-500" />}
                         amount={dayBalance.paymentBreakdown.other}
                         total={totalPayments}
+                        hideAmount={!canViewCashBalance}
                       />
                     )}
                     <Separator />
                     <div className="flex justify-between text-sm font-semibold">
                       <span>Total Collected</span>
-                      <span>{fmt(totalPayments)}</span>
+                      <span>{money(totalPayments)}</span>
                     </div>
                   </CardContent>
                 </Card>
@@ -551,34 +608,42 @@ export default function CashDrawerPage() {
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-sm">
                         <span className="text-gray-600">POS Sales</span>
-                        <span className="font-semibold">{fmt(dayBalance.todaySales.totalPOSRevenue)}</span>
+                        <span className="font-semibold">{money(dayBalance.todaySales.totalPOSRevenue)}</span>
                       </div>
-                      <Progress
-                        value={totalRevenue > 0 ? (dayBalance.todaySales.totalPOSRevenue / totalRevenue) * 100 : 0}
-                        className="h-2"
-                      />
+                      {canViewCashBalance && (
+                        <Progress
+                          value={totalRevenue > 0 ? (dayBalance.todaySales.totalPOSRevenue / totalRevenue) * 100 : 0}
+                          className="h-2"
+                        />
+                      )}
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-sm">
                         <span className="text-gray-600">Non-POS Sales</span>
                         <span className="font-semibold">
-                          {fmt(totalRevenue - dayBalance.todaySales.totalPOSRevenue)}
+                          {money(totalRevenue - dayBalance.todaySales.totalPOSRevenue)}
                         </span>
                       </div>
-                      <Progress
-                        value={totalRevenue > 0 ? ((totalRevenue - dayBalance.todaySales.totalPOSRevenue) / totalRevenue) * 100 : 0}
-                        className="h-2"
-                      />
+                      {canViewCashBalance && (
+                        <Progress
+                          value={totalRevenue > 0 ? ((totalRevenue - dayBalance.todaySales.totalPOSRevenue) / totalRevenue) * 100 : 0}
+                          className="h-2"
+                        />
+                      )}
                     </div>
                     <Separator />
                     <div className="flex justify-between font-semibold text-sm">
                       <span>Total Revenue</span>
-                      <span>{fmt(totalRevenue)}</span>
+                      <span>{money(totalRevenue)}</span>
                     </div>
                     {dayBalance.todaySales.totalDiscounts > 0 && (
                       <div className="flex justify-between text-sm text-red-600">
                         <span>Discounts Given</span>
-                        <span>-{fmt(dayBalance.todaySales.totalDiscounts)}</span>
+                        <span>
+                          {canViewCashBalance
+                            ? `-${fmt(dayBalance.todaySales.totalDiscounts)}`
+                            : '—'}
+                        </span>
                       </div>
                     )}
                   </CardContent>
@@ -628,12 +693,13 @@ export default function CashDrawerPage() {
                         <TableHead className="text-right">Actual Closing</TableHead>
                         <TableHead className="text-right">Variance</TableHead>
                         <TableHead>Closed At</TableHead>
+                        <TableHead>Print</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {(history?.data ?? []).length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={8} className="text-center py-12 text-gray-400">
+                          <TableCell colSpan={9} className="text-center py-12 text-gray-400">
                             No history available.
                           </TableCell>
                         </TableRow>
@@ -655,12 +721,27 @@ export default function CashDrawerPage() {
                               <TableCell className="text-sm">
                                 {row.openedBy ? row.openedBy.name : ' '}
                               </TableCell>
-                              <TableCell className="text-right font-medium">{fmt(row.openingBalance)}</TableCell>
-                              <TableCell className="text-right">{fmt(row.expectedClosingBalance)}</TableCell>
-                              <TableCell className="text-right">{fmt(row.closingBalance)}</TableCell>
-                              <TableCell className="text-right">{varianceBadge(variance)}</TableCell>
+                              <TableCell className="text-right font-medium">{money(row.openingBalance)}</TableCell>
+                              <TableCell className="text-right">{money(row.expectedClosingBalance)}</TableCell>
+                              <TableCell className="text-right">{money(row.closingBalance)}</TableCell>
+                              <TableCell className="text-right">
+                                {canViewCashBalance ? varianceBadge(variance) : '—'}
+                              </TableCell>
                               <TableCell className="whitespace-nowrap text-sm">
                                 {row.closedAt ? format(new Date(row.closedAt), 'dd MMM yyyy HH:mm') : ' '}
+                              </TableCell>
+                              <TableCell>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-brand-orange"
+                                  onClick={() => {
+                                    setReceiptDrawerId(row.id);
+                                    setIsReceiptFormatOpen(true);
+                                  }}
+                                >
+                                  <Printer className="w-4 h-4" />
+                                </Button>
                               </TableCell>
                             </TableRow>
                           );
@@ -676,7 +757,7 @@ export default function CashDrawerPage() {
                       <select
                         value={histLimit}
                         onChange={(e) => { const l = Number(e.target.value); setHistLimit(l); setHistPage(1); loadHistory(1, l); }}
-                        className="text-sm border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="text-sm border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                       >
                         {[5, 10, 30, 50, 100].map((n) => (
                           <option key={n} value={n}>{n} / page</option>
@@ -734,6 +815,18 @@ export default function CashDrawerPage() {
               />
               <p className="text-xs text-gray-400">Count the physical cash in the drawer and enter total.</p>
             </div>
+            <DenominationCounter
+              enabled={useDenoms}
+              onEnabledChange={(on) => {
+                setUseDenoms(on);
+                if (on) setOpeningBalance(String(sumDenominations(denomCounts) || ''));
+              }}
+              counts={denomCounts}
+              onCountsChange={(c) => {
+                setDenomCounts(c);
+                setOpeningBalance(String(sumDenominations(c)));
+              }}
+            />
             <div className="space-y-1.5">
               <Label htmlFor="open-notes">Notes (optional)</Label>
               <Textarea
@@ -794,6 +887,18 @@ export default function CashDrawerPage() {
               />
               <p className="text-xs text-gray-400">Count physical cash and enter the actual amount.</p>
             </div>
+            <DenominationCounter
+              enabled={useDenoms}
+              onEnabledChange={(on) => {
+                setUseDenoms(on);
+                if (on) setClosingBalance(String(sumDenominations(denomCounts) || ''));
+              }}
+              counts={denomCounts}
+              onCountsChange={(c) => {
+                setDenomCounts(c);
+                setClosingBalance(String(sumDenominations(c)));
+              }}
+            />
             <div className="space-y-1.5">
               <Label htmlFor="close-notes">Notes (optional)</Label>
               <Textarea
@@ -818,6 +923,25 @@ export default function CashDrawerPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <VoucherFormatModal
+        isOpen={isReceiptFormatOpen}
+        onClose={() => {
+          setIsReceiptFormatOpen(false);
+          setReceiptDrawerId(null);
+        }}
+        label={receiptDrawerId || undefined}
+        title="Print Drawer Report"
+        onConfirm={async (format: VoucherPaperFormat) => {
+          if (!receiptDrawerId) return;
+          const html = await fetchDrawerReceiptHtml(receiptDrawerId, format);
+          if (!html) {
+            toast.error('Failed to load drawer receipt');
+            return;
+          }
+          printVoucherHtml(html, format);
+        }}
+      />
     </div>
   );
 }

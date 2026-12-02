@@ -2,18 +2,17 @@
 import { useCallback } from "react";
 import useFetch from "./useFetch";
 import {
-  DEFAULT_PRINTER_CONFIG,
   createDefaultPrinterConfig,
   type PrinterConfig,
 } from "@/lib/printerConfig";
 import {
   isIOSDevice,
-  isMobilePOSDevice,
   usesStarNativePrint,
   printHtmlInNewTab,
   showAirPrintFallbackHint,
   tryStarMobilePrint,
 } from "@/lib/starPrint";
+import { openCashDrawer } from "@/lib/cashDrawerKick";
 
 // Types
 export interface SalesDashboardData {
@@ -139,6 +138,7 @@ const useSales = () => {
   const posFetch = useFetch();
   const pendingFetch = useFetch();
   const bulkFetch = useFetch();
+  const posStaffFetch = useFetch();
 
   // Get dashboard data (comprehensive aggregated data)
   const getDashboardData = useCallback(
@@ -420,6 +420,7 @@ const useSales = () => {
         quantity: number;
         unitPrice: number;
         costPrice?: number;
+        usedProducts?: Array<{ productId: string; quantityPerUnit: number }>;
         discount?: number;
         discountType?: "PERCENTAGE" | "FIXED";
         tax?: number;
@@ -428,6 +429,7 @@ const useSales = () => {
         serialNumber?: string;
       }>;
       payments?: Array<{
+        accountingMethod?: string;
         method:
           | "CASH"
           | "CARD"
@@ -447,6 +449,7 @@ const useSales = () => {
       discountType?: "PERCENTAGE" | "FIXED";
       notes?: string;
       loyaltyRedeemPoints?: number;
+      isAdvancePayment?: boolean;
     }) => {
       return posFetch.fetchData({
         endpoint: "/sales/pos",
@@ -472,6 +475,7 @@ const useSales = () => {
           quantity: number;
           unitPrice: number;
           costPrice?: number;
+          usedProducts?: Array<{ productId: string; quantityPerUnit: number }>;
           discount?: number;
           discountType?: "PERCENTAGE" | "FIXED";
           tax?: number;
@@ -480,6 +484,7 @@ const useSales = () => {
           serialNumber?: string;
         }>;
         payments?: Array<{
+          accountingMethod?: string;
           method:
             | "CASH"
             | "CARD"
@@ -499,6 +504,7 @@ const useSales = () => {
         discountType?: "PERCENTAGE" | "FIXED";
         notes?: string;
         advanceDueDate?: string;
+        isAdvancePayment?: boolean;
         businessId?: string;
       },
     ) => {
@@ -515,7 +521,7 @@ const useSales = () => {
     async (
       saleId: string,
       options: {
-        format?: "a4" | "80mm" | "58mm";
+        format?: "a4" | "a3" | "80mm" | "58mm";
         includeTerms?: boolean;
         includeConditions?: boolean;
       } = {},
@@ -540,9 +546,11 @@ const useSales = () => {
         const link = document.createElement("a");
         link.href = url;
         link.download =
-          format !== "a4"
-            ? `receipt_${format}_${saleId}.pdf`
-            : `invoice_${saleId}.pdf`;
+          format === "a4"
+            ? `invoice_${saleId}.pdf`
+            : format === "a3"
+              ? `invoice_a3_${saleId}.pdf`
+              : `receipt_${format}_${saleId}.pdf`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -631,14 +639,32 @@ const useSales = () => {
   );
 
   const getAdvanceSales = useCallback(
-    async (locationId?: string, page = 1, limit = 20, search?: string) => {
+    async (
+      locationId?: string,
+      page = 1,
+      limit = 20,
+      search?: string,
+      extra?: {
+        customerId?: string;
+        startDate?: string;
+        endDate?: string;
+        dueDateFrom?: string;
+        dueDateTo?: string;
+      },
+    ) => {
       const queryParams = new URLSearchParams({
         page: String(page),
         limit: String(limit),
-        channel: "POS",
+        channel: "POS,WHOLESALE",
+        advanceOnly: "true",
       });
       if (locationId) queryParams.set("locationId", locationId);
       if (search) queryParams.set("search", search);
+      if (extra?.customerId) queryParams.set("customerId", extra.customerId);
+      if (extra?.startDate) queryParams.set("startDate", extra.startDate);
+      if (extra?.endDate) queryParams.set("endDate", extra.endDate);
+      if (extra?.dueDateFrom) queryParams.set("dueDateFrom", extra.dueDateFrom);
+      if (extra?.dueDateTo) queryParams.set("dueDateTo", extra.dueDateTo);
       return posFetch.fetchData({
         method: "GET",
         endpoint: `/sales/pos/pending-payments?${queryParams.toString()}`,
@@ -648,10 +674,66 @@ const useSales = () => {
     [posFetch],
   );
 
+  const releaseAdvanceItems = useCallback(
+    (saleId: string, notifyCustomer: boolean) =>
+      posFetch.fetchData({
+        endpoint: `/sales/pos/${saleId}/release-items`,
+        method: "PATCH",
+        data: { notifyCustomer },
+        silent: true,
+      }),
+    [posFetch],
+  );
+
+  /** Customer-level AR aging summary (all unpaid PENDING|PARTIAL). */
+  const getDebtorsSummary = useCallback(
+    async (params?: {
+      asOf?: string;
+      locationId?: string;
+      search?: string;
+      channel?: string;
+    }) => {
+      const queryParams = new URLSearchParams();
+      if (params?.asOf) queryParams.set("asOf", params.asOf);
+      if (params?.locationId) queryParams.set("locationId", params.locationId);
+      if (params?.search) queryParams.set("search", params.search);
+      if (params?.channel) queryParams.set("channel", params.channel);
+      const qs = queryParams.toString();
+      return posFetch.fetchData({
+        method: "GET",
+        endpoint: `/sales/pos/debtors/summary${qs ? `?${qs}` : ""}`,
+        silent: true,
+      });
+    },
+    [posFetch],
+  );
+
+  /** Per-customer Statement of Account. */
+  const getDebtorsStatement = useCallback(
+    async (params: {
+      customerKey?: string;
+      customerId?: string;
+      asOf?: string;
+      locationId?: string;
+    }) => {
+      const queryParams = new URLSearchParams();
+      if (params.customerKey) queryParams.set("customerKey", params.customerKey);
+      if (params.customerId) queryParams.set("customerId", params.customerId);
+      if (params.asOf) queryParams.set("asOf", params.asOf);
+      if (params.locationId) queryParams.set("locationId", params.locationId);
+      return posFetch.fetchData({
+        method: "GET",
+        endpoint: `/sales/pos/debtors/statement?${queryParams.toString()}`,
+        silent: true,
+      });
+    },
+    [posFetch],
+  );
+
   const printInvoice = useCallback(
     async (
       saleId: string,
-      options: { format?: "a4" | "80mm" | "58mm"; copies?: number } = {},
+      options: { format?: "a4" | "a3" | "80mm" | "58mm"; copies?: number } = {},
     ) => {
       try {
         const format = options.format ?? "a4";
@@ -690,9 +772,11 @@ const useSales = () => {
           const link = document.createElement("a");
           link.href = url;
           link.download =
-            format !== "a4"
-              ? `receipt_${format}_${saleId}.pdf`
-              : `invoice_${saleId}.pdf`;
+            format === "a4"
+              ? `invoice_${saleId}.pdf`
+              : format === "a3"
+                ? `invoice_a3_${saleId}.pdf`
+                : `receipt_${format}_${saleId}.pdf`;
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
@@ -763,7 +847,7 @@ const useSales = () => {
     async (
       saleId: string,
       options: {
-        format?: "a4" | "80mm" | "58mm";
+        format?: "a4" | "a3" | "80mm" | "58mm";
         cashReceived?: number;
         printerConf?: PrinterConfig | null;
         openDrawer?: boolean;
@@ -782,6 +866,12 @@ const useSales = () => {
       console.log(
         `[AutoPrint] saleId=${saleId}, format=${format}, starNative=${usesStarNativePrint()}`,
       );
+
+      // A3 has no HTML receipt renderer — use the PDF invoice print path.
+      if (format === "a3") {
+        await printInvoice(saleId, { format: "a3" });
+        return;
+      }
 
       // ── Star native path (webPRNT Browser / PassPRNT / LAN WebPRNT) ───────
       if (printerConf && usesStarNativePrint()) {
@@ -813,6 +903,16 @@ const useSales = () => {
           openDrawer: options.openDrawer,
         });
         if (starPrinted) return;
+      }
+
+      // ── Cash drawer ───────────────────────────────────────────────────────
+      // Everything below prints through the browser (hidden iframe / new tab),
+      // and a browser print job cannot carry an ESC/POS drawer-kick pulse. So
+      // the kick goes out-of-band through QZ Tray instead. Fire-and-forget:
+      // openCashDrawer never throws, and with no QZ Tray on the machine this
+      // is a no-op that leaves the print path below completely unchanged.
+      if (options.openDrawer) {
+        void openCashDrawer({ printerConf });
       }
 
       // ── Fetch HTML for browser print fallback ─────────────────────────────
@@ -869,7 +969,7 @@ const useSales = () => {
         }
       }, 30_000);
     },
-    [posFetch, fetchInvoiceHtml],
+    [posFetch, fetchInvoiceHtml, printInvoice],
   );
 
   // Get all sales (with filters)
@@ -939,6 +1039,19 @@ const useSales = () => {
     [posFetch],
   );
 
+  /** Staff a Quick POS sale can be credited to ("Sale by" picker). */
+  const getPosStaffOptions = useCallback(
+    async (locationId?: string) => {
+      const q = locationId ? `?locationId=${encodeURIComponent(locationId)}` : "";
+      return posStaffFetch.fetchData({
+        endpoint: `/sales/pos/staff-options${q}`,
+        method: "GET",
+        silent: true,
+      });
+    },
+    [posStaffFetch],
+  );
+
   // Add payment to sale
   const addPaymentToSale = useCallback(
     async (
@@ -1003,7 +1116,7 @@ const useSales = () => {
     async (
       saleId: string,
       payload: {
-        returnItems: Array<{ productId: string; quantity: number }>;
+        returnItems: Array<{ productId: string; quantity: number; saleItemId?: string }>;
         reason: string;
         refundMethod?: "CASH" | "CARD" | "BANK_TRANSFER";
         replacement: Record<string, unknown>;
@@ -1033,9 +1146,11 @@ const useSales = () => {
           | "MOBILE_MONEY";
         method?: "CASH" | "CARD" | "BANK_TRANSFER" | "CHEQUE" | "MOBILE_MONEY";
         processedById?: string;
+        processGatewayRefund?: boolean;
         items?: Array<{
           productId: string;
           quantity: number;
+          saleItemId?: string;
         }>;
       },
     ) => {
@@ -1052,6 +1167,9 @@ const useSales = () => {
         (refundData as any).refund_method;
       if (refundData.processedById)
         payload.processedById = refundData.processedById;
+      if (refundData.processGatewayRefund) {
+        payload.processGatewayRefund = true;
+      }
 
       return posFetch.fetchData({
         endpoint: `/sales/pos/${saleId}/refunds`,
@@ -1245,6 +1363,9 @@ const useSales = () => {
     downloadAcknowledgement,
     printAcknowledgement,
     getAdvanceSales,
+    releaseAdvanceItems,
+    getDebtorsSummary,
+    getDebtorsStatement,
     printInvoice,
     silentPrintInvoice,
     getESCPOSData,
@@ -1253,6 +1374,7 @@ const useSales = () => {
     getSales,
     getSaleById,
     getPosSaleById,
+    getPosStaffOptions,
     addPaymentToSale,
     getSalePayments,
     completePendingPayment,

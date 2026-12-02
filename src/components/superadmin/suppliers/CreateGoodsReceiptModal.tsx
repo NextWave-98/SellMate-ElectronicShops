@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { useGoodsReceipt } from '../../../hooks/useGoodsReceipt';
 import { useLocation } from '../../../hooks/useLocation';
 import LoadingSpinner from '../../common/LoadingSpinner';
+import { formatQty, parseQtyInput, stepOf, type UomProduct } from '../../../utils/qty';
 
 interface CreateGoodsReceiptModalProps {
   isOpen: boolean;
@@ -26,6 +27,11 @@ interface CreateGoodsReceiptModalProps {
         productCode: string;
         sku?: string;
         unitPrice?: number;
+        sellBy?: string;
+        unitOfMeasure?: string;
+        qtyStep?: number;
+        minSaleQty?: number;
+        qtyDecimals?: number;
       };
       quantity: number;
       receivedQuantity?: number;
@@ -44,6 +50,11 @@ interface ReceiptItem {
   batchNumber: string;
   expiryDate: string;
   notes: string;
+  sellBy?: string;
+  unitOfMeasure?: string;
+  qtyStep?: number;
+  minSaleQty?: number;
+  qtyDecimals?: number;
 }
 
 export default function CreateGoodsReceiptModal({
@@ -81,6 +92,11 @@ export default function CreateGoodsReceiptModal({
           batchNumber: '',
           expiryDate: '',
           notes: '',
+          sellBy: item.product!.sellBy,
+          unitOfMeasure: item.product!.unitOfMeasure,
+          qtyStep: item.product!.qtyStep != null ? Number(item.product!.qtyStep) : undefined,
+          minSaleQty: item.product!.minSaleQty != null ? Number(item.product!.minSaleQty) : undefined,
+          qtyDecimals: item.product!.qtyDecimals != null ? Number(item.product!.qtyDecimals) : undefined,
         }));
       setItems(initialItems);
     }
@@ -177,7 +193,7 @@ export default function CreateGoodsReceiptModal({
        onSuccess();
        handleClose();
      }
-     
+
     } catch (error) {
       console.error('Error creating goods receipt:', error);
       toast.error('Failed to create goods receipt');
@@ -199,7 +215,7 @@ export default function CreateGoodsReceiptModal({
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}>
+    <div className="glass-modal-overlay">
       <div
         className="glass-modal-panel max-w-5xl"
         onClick={(e) => e.stopPropagation()}
@@ -342,41 +358,53 @@ export default function CreateGoodsReceiptModal({
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
-                    {items.map((item) => (
+                    {items.map((item) => {
+                      const uom: UomProduct = {
+                        sellBy: item.sellBy,
+                        unitOfMeasure: item.unitOfMeasure,
+                        qtyStep: item.qtyStep,
+                        minSaleQty: item.minSaleQty,
+                        qtyDecimals: item.qtyDecimals,
+                      };
+                      const qtyStep = stepOf(uom);
+                      return (
                       <tr key={item.productId}>
                         <td className="px-4 py-3">
                           <div className="text-sm font-medium text-gray-900">{item.productName}</div>
                           <div className="text-xs text-gray-500">{item.productCode}</div>
                         </td>
-                        <td className="px-4 py-3 text-sm">{item.orderedQuantity}</td>
+                        <td className="px-4 py-3 text-sm">{formatQty(item.orderedQuantity, uom)}</td>
                         <td className="px-4 py-3">
                           <input
                             type="number"
                             value={item.receivedQuantity}
-                            onChange={(e) => handleItemChange(item.productId, 'receivedQuantity', parseInt(e.target.value) || 0)}
+                            onChange={(e) => handleItemChange(item.productId, 'receivedQuantity', parseQtyInput(e.target.value))}
                             min="0"
+                            step={qtyStep}
                             max={item.orderedQuantity}
-                            className="w-20 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400"
+                            className="w-24 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400"
                           />
                         </td>
                         <td className="px-4 py-3">
                           <input
                             type="number"
                             value={item.acceptedQuantity}
-                            onChange={(e) => handleItemChange(item.productId, 'acceptedQuantity', parseInt(e.target.value) || 0)}
+                            onChange={(e) => handleItemChange(item.productId, 'acceptedQuantity', parseQtyInput(e.target.value))}
                             min="0"
+                            step={qtyStep}
                             max={item.receivedQuantity}
-                            className="w-20 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400"
+                            className="w-24 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400"
                           />
                         </td>
                         <td className="px-4 py-3">
                           <input
                             type="number"
                             value={item.rejectedQuantity}
-                            onChange={(e) => handleItemChange(item.productId, 'rejectedQuantity', parseInt(e.target.value) || 0)}
+                            onChange={(e) => handleItemChange(item.productId, 'rejectedQuantity', parseQtyInput(e.target.value))}
                             min="0"
+                            step={qtyStep}
                             max={item.receivedQuantity}
-                            className="w-20 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400"
+                            className="w-24 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-orange-400"
                           />
                         </td>
                         <td className="px-4 py-3">
@@ -406,7 +434,8 @@ export default function CreateGoodsReceiptModal({
                           />
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -1,67 +1,7 @@
 import { useCallback, useState } from 'react';
 import useFetch from './useFetch';
-import type { StockTransferStats } from '../types/stockTransfer.types';
-
-export interface StockReleaseItem {
-  id: string;
-  productId: string;
-  product?: {
-    id: string;
-    name: string;
-    productCode: string;
-    unitPrice: number;
-  };
-  requestedQuantity: number;
-  releasedQuantity: number;
-  unitCost: number;
-  totalCost: number;
-  batchNumber?: string;
-  serialNumber?: string;
-  location?: string;
-  notes?: string;
-}
-
-export interface StockRelease {
-  id: string;
-  releaseNumber: string;
-  releaseType: 'JOB_USAGE' | 'BRANCH_TRANSFER' | 'INTERNAL_USE' | 'SAMPLE' | 'PROMOTION' | 'DISPOSAL' | 'OTHER';
-  releaseDate: string;
-  status: 'PENDING' | 'APPROVED' | 'RELEASED' | 'RECEIVED' | 'COMPLETED' | 'CANCELLED';
-  fromLocationId: string; // Changed from fromBranchId
-  fromLocation?: {
-    id: string;
-    name: string;
-    locationCode: string;
-    locationType: string;
-  };
-  toLocationId?: string; // Changed from toBranchId
-  toLocation?: {
-    id: string;
-    name: string;
-    locationCode: string;
-    locationType: string;
-  };
-  referenceId?: string;
-  referenceType?: string;
-  referenceNumber?: string;
-  requestedBy?: string;
-  createdBy?: {
-    id: string;
-    name: string;
-  };
-  approvedBy?: {
-    id: string;
-    name: string;
-  };
-  approvedAt?: string;
-  releasedBy?: string;
-  releasedAt?: string;
-  receivedAt?: string;
-  notes?: string;
-  items: StockReleaseItem[];
-  createdAt: string;
-  updatedAt: string;
-}
+import type { StockRelease, StockTransferStats } from '../types/stockTransfer.types';
+export type { StockRelease, StockReleaseItem } from '../types/stockTransfer.types';
 
 interface StockReleaseFilters {
   page?: number;
@@ -181,7 +121,7 @@ export const useStockTransfer = () => {
   // Get transfers for a specific branch
   const getBranchTransfers = useCallback(async (locationId: string, direction: 'from' | 'to' | 'both' = 'both') => {
     let endpoint = '/stock-releases?releaseType=BRANCH_TRANSFER';
-    
+
     if (direction === 'from') {
       endpoint += `&fromLocationId=${locationId}`;
     } else if (direction === 'to') {
@@ -189,7 +129,7 @@ export const useStockTransfer = () => {
     } else {
       endpoint += `&locationId=${locationId}`;
     }
-    
+
     return await fetchData({
       endpoint,
       method: 'GET',
@@ -311,10 +251,10 @@ export const useStockTransfer = () => {
 
   // Get transfer statistics
   const getTransferStats = useCallback(async (branchId?: string) => {
-    const endpoint = branchId 
+    const endpoint = branchId
       ? `/stock-releases/stats?branchId=${branchId}`
       : '/stock-releases/stats';
-    
+
     const result = await fetchData({
       endpoint,
       method: 'GET',
@@ -334,35 +274,34 @@ export const useStockTransfer = () => {
     stats,
     loading,
     error,
-    
+
     // Methods - General
     getAllStockReleases,
     getStockReleaseById,
     createStockRelease,
     updateStockRelease,
     deleteStockRelease,
-    
+
     // Methods - Transfer Specific
     createBranchTransfer,
     getPendingTransfers,
     getInTransitTransfers,
     getBranchTransfers,
-    
+
     // Methods - Workflow
     approveStockRelease,
     releaseStock,
     receiveStock,
     cancelStockRelease,
     completeStockRelease,
-    
+
     // Methods - Helpers
     checkStockAvailability,
     getTransferStats,
     getStockTransferStats: getTransferStats,
-    
+
     reset,
   };
 };
 
 export default useStockTransfer;
-

@@ -1,8 +1,11 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useEffect, useState, useCallback } from 'react';
-import { Plus, Eye, Edit, Trash2, ShoppingCart, CheckCircle, XCircle, PackageCheck, RefreshCcw, DollarSign } from 'lucide-react';
+import { Plus, Eye, Edit, Trash2, ShoppingCart, XCircle, PackageCheck, RefreshCcw, DollarSign, Search, Printer, RotateCcw } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import VoucherFormatModal, { type VoucherPaperFormat } from '../../components/common/VoucherFormatModal';
+import { printVoucherHtml } from '../../utils/printVoucherHtml';
 import type { SupplierStats } from '../../types/supplier.types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import toast from 'react-hot-toast';
@@ -16,6 +19,7 @@ import EditSupplierModal from '../../components/superadmin/suppliers/EditSupplie
 import ViewSupplierModal from '../../components/superadmin/suppliers/ViewSupplierModal';
 import DeleteSupplierModal from '../../components/superadmin/suppliers/DeleteSupplierModal';
 import AddPurchaseOrderModal from '../../components/superadmin/purchaseorders/AddPurchaseOrderModal';
+import ImportPurchaseOrdersModal from '../../components/superadmin/purchaseorders/ImportPurchaseOrdersModal';
 import EditPurchaseOrderModal from '../../components/superadmin/purchaseorders/EditPurchaseOrderModal';
 import ViewPurchaseOrderModal from '../../components/superadmin/purchaseorders/ViewPurchaseOrderModal';
 import DeletePurchaseOrderModal from '../../components/superadmin/purchaseorders/DeletePurchaseOrderModal';
@@ -23,8 +27,9 @@ import ReceivePurchaseOrderModal from '../../components/superadmin/suppliers/Rec
 import UpdatePOStatusModal from '../../components/superadmin/suppliers/UpdatePOStatusModal';
 import CreateGoodsReceiptModal from '../../components/superadmin/suppliers/CreateGoodsReceiptModal';
 import ApproveGoodsReceiptModal from '../../components/superadmin/suppliers/ApproveGoodsReceiptModal';
+import ReturnGoodsReceiptModal from '../../components/superadmin/suppliers/ReturnGoodsReceiptModal';
 import AddPurchaseOrderPaymentModal from '../../components/superadmin/purchaseorders/AddPurchaseOrderPaymentModal';
-import type { GoodsReceipt } from '../../hooks/useGoodsReceipt';
+import { useGoodsReceipt, type GoodsReceipt } from '../../hooks/useGoodsReceipt';
 import { usePermissions } from '../../hooks/usePermissions';
 import useOrgFeatures from '../../hooks/useOrgFeatures';
 import { PERMISSIONS } from '../../store/types';
@@ -74,6 +79,7 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
 
   // Purchase Order Modal states
   const [isAddPOModalOpen, setIsAddPOModalOpen] = useState(false);
+  const [isImportPOModalOpen, setIsImportPOModalOpen] = useState(false);
   const [isEditPOModalOpen, setIsEditPOModalOpen] = useState(false);
   const [isViewPOModalOpen, setIsViewPOModalOpen] = useState(false);
   const [isDeletePOModalOpen, setIsDeletePOModalOpen] = useState(false);
@@ -85,11 +91,19 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
   // Goods Receipt Modal states
   const [isCreateGRNModalOpen, setIsCreateGRNModalOpen] = useState(false);
   const [isApproveGRNModalOpen, setIsApproveGRNModalOpen] = useState(false);
+  const [isReturnGRNModalOpen, setIsReturnGRNModalOpen] = useState(false);
   const [selectedGoodsReceipt, setSelectedGoodsReceipt] = useState<GoodsReceipt | null>(null);
 
   // Payment Modal states
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedPOForPayment, setSelectedPOForPayment] = useState<PurchaseOrder | null>(null);
+  const [poSearch, setPoSearch] = useState('');
+  const [poSupplierFilter, setPoSupplierFilter] = useState('');
+  const [poSupplierOptions, setPoSupplierOptions] = useState<Supplier[]>([]);
+  const [receiptPaymentId, setReceiptPaymentId] = useState<string | null>(null);
+  const [isReceiptFormatOpen, setIsReceiptFormatOpen] = useState(false);
+  const [poPrintId, setPoPrintId] = useState<string | null>(null);
+  const [isPoPrintOpen, setIsPoPrintOpen] = useState(false);
 
   // Selection states
   const [selectedSuppliers, setSelectedSuppliers] = useState<Supplier[]>([]);
@@ -98,6 +112,7 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
   // Import hooks
   const supplierHook = useSupplier();
   const purchaseOrderHook = usePurchaseOrder();
+  const goodsReceiptHook = useGoodsReceipt();
 
   // Helper to parse list responses with various shapes
   const parseListResponse = (response: unknown) => {
@@ -179,7 +194,12 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
   const loadPurchaseOrders = useCallback(async (page = ordersCurrentPage, limit = ordersItemsPerPage) => {
     try {
       setLoading(true);
-      const response = await purchaseOrderHook.getAllPurchaseOrders({ page, limit });
+      const response = await purchaseOrderHook.getAllPurchaseOrders({
+        page,
+        limit,
+        search: poSearch.trim() || undefined,
+        supplierId: poSupplierFilter || undefined,
+      });
       const parsed = parseListResponse(response);
       setPurchaseOrders(parsed.items as PurchaseOrder[]);
       setOrdersPagination({ page: parsed.pagination.page, limit: parsed.pagination.limit, total: parsed.pagination.total, totalPages: parsed.pagination.totalPages });
@@ -189,7 +209,7 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
     } finally {
       setLoading(false);
     }
-  }, [purchaseOrderHook, ordersCurrentPage, ordersItemsPerPage]);
+  }, [purchaseOrderHook, ordersCurrentPage, ordersItemsPerPage, poSearch, poSupplierFilter]);
 
   const loadData = useCallback(async () => {
     await Promise.all([loadSuppliers(), loadPurchaseOrders()]);
@@ -223,12 +243,25 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
     }
   }, [suppliersCurrentPage, suppliersItemsPerPage,  activeTab]);
 
-  // Load purchase orders when pagination changes
+  // Load purchase orders when pagination / filters change
   useEffect(() => {
     if (activeTab === 'orders') {
       loadPurchaseOrders();
     }
-  }, [ordersCurrentPage, ordersItemsPerPage,  activeTab]);
+  }, [ordersCurrentPage, ordersItemsPerPage, activeTab, poSearch, poSupplierFilter]);
+
+  // The PO supplier filter must not be limited to the currently visible
+  // supplier-table page.
+  useEffect(() => {
+    if (activeTab !== 'orders') return;
+    void supplierHook.getAllSuppliers({ page: 1, limit: 500, isActive: true })
+      .then((response) => {
+        const parsed = parseListResponse(response);
+        setPoSupplierOptions(parsed.items as Supplier[]);
+      })
+      .catch(() => setPoSupplierOptions([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   if (loading || loadingOrgFeatures) {
     return (
@@ -262,7 +295,7 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
           </p>
         </div>
         {canManageSuppliers && hasPermission(PERMISSIONS.SUPPLIERS_CREATE) && (
-          <Button 
+          <Button
             onClick={() => setIsAddModalOpen(true)}
             className="bg-orange-600 hover:bg-orange-700 text-sm"
           >
@@ -406,18 +439,54 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
             </>
           ) : (
             <>
-              <div className="mb-4 flex justify-end">
-                {canCreatePurchaseOrders && (
-                  <Button
-                    onClick={() => {
-                      setInitialSupplierId(undefined);
-                      setIsAddPOModalOpen(true);
+              <div className="mb-4 flex flex-col sm:flex-row gap-3 sm:items-end sm:justify-between">
+                <div className="flex flex-col sm:flex-row gap-2 flex-1">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <Input
+                      value={poSearch}
+                      onChange={(e) => {
+                        setOrdersCurrentPage(1);
+                        setPoSearch(e.target.value);
+                      }}
+                      placeholder="Search PO number, reference or supplier…"
+                      className="pl-9"
+                    />
+                  </div>
+                  <select
+                    value={poSupplierFilter}
+                    onChange={(e) => {
+                      setOrdersCurrentPage(1);
+                      setPoSupplierFilter(e.target.value);
                     }}
-                    className="bg-green-600 hover:bg-green-700"
+                    className="h-10 rounded-md border border-gray-200 bg-white px-3 text-sm text-gray-800 max-w-xs"
                   >
-                    <Plus className="w-4 h-4 mr-2" />
-                    Create Purchase Order
-                  </Button>
+                    <option value="">All suppliers</option>
+                    {poSupplierOptions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {canCreatePurchaseOrders && (
+                  <div className="flex flex-wrap gap-2">
+                    {!hideFinancials && (
+                      <Button variant="outline" onClick={() => setIsImportPOModalOpen(true)}>
+                        Import Past Orders
+                      </Button>
+                    )}
+                    <Button
+                      onClick={() => {
+                        setInitialSupplierId(undefined);
+                        setIsAddPOModalOpen(true);
+                      }}
+                      className="bg-green-600 hover:bg-green-700"
+                    >
+                      <Plus className="w-4 h-4 mr-2" />
+                      Create Purchase Order
+                    </Button>
+                  </div>
                 )}
               </div>
 
@@ -443,6 +512,18 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
                           >
                             <Eye className="w-3.5 h-3.5 mr-1.5" />
                             View
+                          </Button>
+
+                          <Button
+                            onClick={() => {
+                              setPoPrintId(selectedPurchaseOrders[0].id);
+                              setIsPoPrintOpen(true);
+                            }}
+                            className="bg-slate-700 hover:bg-slate-800"
+                            size="sm"
+                          >
+                            <Printer className="w-3.5 h-3.5 mr-1.5" />
+                            Print PO
                           </Button>
 
                           {/* Edit - Only for DRAFT or SUBMITTED */}
@@ -481,7 +562,7 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
                           )} */}
                           {/* {console.log('Selected PO for actions:', Number(selectedPurchaseOrders[0].balanceAmount || 0))} */}
                           {/* Record Payment - When balance > 0 and status is CONFIRMED, PARTIALLY_RECEIVED, COMPLETED, or RECEIVED */}
-                          {!hideFinancials && Number(selectedPurchaseOrders[0].balanceAmount || 0) > 0 && 
+                          {!hideFinancials && Number(selectedPurchaseOrders[0].balanceAmount || 0) > 0 &&
                            ['CONFIRMED', 'PARTIALLY_RECEIVED', 'COMPLETED', 'RECEIVED'].includes(selectedPurchaseOrders[0].status) && (
                             <Button
                               onClick={() => {
@@ -542,6 +623,50 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
                                 Quick Receive
                               </Button>
                             </>
+                          )}
+
+                          {['PARTIALLY_RECEIVED', 'RECEIVED', 'COMPLETED'].includes(selectedPurchaseOrders[0].status) && (
+                            <Button
+                              onClick={async () => {
+                                try {
+                                  const response = await goodsReceiptHook.getGoodsReceiptsByPurchaseOrder(
+                                    selectedPurchaseOrders[0].id,
+                                  );
+                                  const raw = response?.data;
+                                  const nested =
+                                    raw && typeof raw === 'object'
+                                      ? (raw as {
+                                          goodsReceipts?: GoodsReceipt[];
+                                          data?: GoodsReceipt[];
+                                        })
+                                      : undefined;
+                                  const receipts: GoodsReceipt[] = Array.isArray(raw)
+                                    ? raw
+                                    : nested?.goodsReceipts || nested?.data || [];
+                                  const completed = receipts
+                                    .filter((receipt) => receipt.status === 'COMPLETED')
+                                    .sort(
+                                      (a, b) =>
+                                        new Date(b.createdAt || 0).getTime() -
+                                        new Date(a.createdAt || 0).getTime(),
+                                    );
+                                  if (!completed.length) {
+                                    toast.error('No completed GRN is available for return');
+                                    return;
+                                  }
+                                  setSelectedGoodsReceipt(completed[0]);
+                                  setIsReturnGRNModalOpen(true);
+                                } catch {
+                                  toast.error('Failed to load completed GRNs');
+                                }
+                              }}
+                              variant="outline"
+                              size="sm"
+                              className="border-orange-300 text-orange-700 hover:bg-orange-50"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                              Return GRN
+                            </Button>
                           )}
 
                           <Button
@@ -728,6 +853,9 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
       />
 
       {/* Purchase Order Modals */}
+      {isImportPOModalOpen && (
+        <ImportPurchaseOrdersModal onClose={() => setIsImportPOModalOpen(false)} onSuccess={loadData} />
+      )}
       <AddPurchaseOrderModal
         isOpen={isAddPOModalOpen}
         onClose={() => {
@@ -795,61 +923,17 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
       />
 
 
-{/* add purchase Payment Modal */}
-<AddPurchaseOrderPaymentModal
-        isOpen={isPaymentModalOpen}
-        onClose={() => {
-          setIsPaymentModalOpen(false);
-          setSelectedPOForPayment(null);
-           setSelectedSuppliers([]);
-    setSelectedPurchaseOrders([]);
-        }}
-        onSubmit={async (data) => {
-          try {
-            const payload = {
-              purchaseOrderId: data.purchaseOrderId,
-              supplierId: data.supplierId,
-              amount: Number(data.amount) || 0,
-              paymentMethod: data.paymentMethod,
-              paymentDate: data.paymentDate,
-              reference: data.reference,
-              bankName: data.bankName,
-              checkNumber: data.checkNumber,
-              transactionId: data.transactionId,
-              notes: data.notes,
-            };
-
-            const res = await purchaseOrderHook.createSupplierPayment(payload);
-            if (res?.success) {
-              toast.success('Payment recorded successfully');
-              await loadData();
-            } else {
-              const msg = res?.message || 'Failed to record payment';
-              toast.error(msg);
-              // Throw to prevent modal from auto-closing
-              throw new Error(msg);
-            }
-          } catch (error) {
-            console.error('Error recording supplier payment:', error);
-            // rethrow so modal can handle it (it will not close)
-            throw error;
-          }
-        }}
-        purchaseOrder={selectedPOForPayment}
-      />
       {/* Goods Receipt Modals */}
       <CreateGoodsReceiptModal
         isOpen={isCreateGRNModalOpen}
         onClose={() => {
           setIsCreateGRNModalOpen(false);
           setSelectedPurchaseOrder(null);
-           setSelectedSuppliers([]);
-    setSelectedPurchaseOrders([]);
+          setSelectedSuppliers([]);
+          setSelectedPurchaseOrders([]);
         }}
         onSuccess={async () => {
           await loadData();
-          // After creating GRN, fetch it and open approve modal
-          // For now, just reload data
         }}
         purchaseOrder={selectedPurchaseOrder}
       />
@@ -858,21 +942,32 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
         onClose={() => {
           setIsApproveGRNModalOpen(false);
           setSelectedGoodsReceipt(null);
-           setSelectedSuppliers([]);
-    setSelectedPurchaseOrders([]);
+          setSelectedSuppliers([]);
+          setSelectedPurchaseOrders([]);
         }}
         onSuccess={loadData}
         goodsReceipt={selectedGoodsReceipt}
       />
+      <ReturnGoodsReceiptModal
+        isOpen={isReturnGRNModalOpen}
+        onClose={() => {
+          setIsReturnGRNModalOpen(false);
+          setSelectedGoodsReceipt(null);
+        }}
+        onSuccess={async () => {
+          await loadData();
+          setSelectedPurchaseOrders([]);
+        }}
+        goodsReceipt={selectedGoodsReceipt}
+      />
 
-      {/* Payment Modal */}
       <AddPurchaseOrderPaymentModal
         isOpen={isPaymentModalOpen}
         onClose={() => {
           setIsPaymentModalOpen(false);
           setSelectedPOForPayment(null);
-           setSelectedSuppliers([]);
-    setSelectedPurchaseOrders([]);
+          setSelectedSuppliers([]);
+          setSelectedPurchaseOrders([]);
         }}
         onSubmit={async (data) => {
           try {
@@ -881,6 +976,7 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
               supplierId: data.supplierId,
               amount: Number(data.amount) || 0,
               paymentMethod: data.paymentMethod,
+              accountingMethod: data.accountingMethod,
               paymentDate: data.paymentDate,
               reference: data.reference,
               bankName: data.bankName,
@@ -893,19 +989,66 @@ export default function SuppliersPage({ initialTab = 'suppliers' }: { initialTab
             if (res?.success) {
               toast.success('Payment recorded successfully');
               await loadData();
+              const createdPayment =
+                res.data && typeof res.data === 'object'
+                  ? (res.data as {
+                      id?: string;
+                      payment?: { id?: string };
+                    })
+                  : undefined;
+              const paymentId = createdPayment?.id || createdPayment?.payment?.id || null;
+              if (paymentId) {
+                setReceiptPaymentId(paymentId);
+                setIsReceiptFormatOpen(true);
+              }
             } else {
               const msg = res?.message || 'Failed to record payment';
               toast.error(msg);
-              // Throw to prevent modal from auto-closing
               throw new Error(msg);
             }
           } catch (error) {
             console.error('Error recording supplier payment:', error);
-            // rethrow so modal can handle it (it will not close)
             throw error;
           }
         }}
         purchaseOrder={selectedPOForPayment}
+      />
+
+      <VoucherFormatModal
+        isOpen={isReceiptFormatOpen}
+        onClose={() => {
+          setIsReceiptFormatOpen(false);
+          setReceiptPaymentId(null);
+        }}
+        label={receiptPaymentId || undefined}
+        title="Print Payment Receipt"
+        onConfirm={async (format: VoucherPaperFormat) => {
+          if (!receiptPaymentId) return;
+          const html = await purchaseOrderHook.fetchSupplierPaymentReceiptHtml(receiptPaymentId, format);
+          if (!html) {
+            toast.error('Failed to load payment receipt');
+            return;
+          }
+          printVoucherHtml(html, format);
+        }}
+      />
+
+      <VoucherFormatModal
+        isOpen={isPoPrintOpen}
+        onClose={() => {
+          setIsPoPrintOpen(false);
+          setPoPrintId(null);
+        }}
+        title="Print Purchase Order"
+        onConfirm={async (format: VoucherPaperFormat) => {
+          if (!poPrintId) return;
+          const html = await purchaseOrderHook.fetchPurchaseOrderReceiptHtml(poPrintId, format);
+          if (!html) {
+            toast.error('Could not load purchase order for print');
+            return;
+          }
+          printVoucherHtml(html, format);
+        }}
       />
     </div>
   );

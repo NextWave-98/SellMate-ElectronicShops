@@ -1,4 +1,6 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, Edit2, Layers, AlertCircle, MapPin, Package, PlusCircle, Check } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -11,6 +13,9 @@ import { useProduct } from '../../../hooks/useProduct';
 import { useProductVariantType } from '../../../hooks/useProductVariantType';
 import type { ProductVariantType } from '../../../hooks/useProductVariantType';
 import { useLocation } from '../../../hooks/useLocation';
+import { useCanViewProductCost } from '../../../hooks/useCanViewProductCost';
+import { useCanAddStock } from '../../../hooks/useCanAddStock';
+import { confirmDialog } from '@/lib/confirm';
 
 interface Props {
   isOpen: boolean;
@@ -21,11 +26,14 @@ interface Props {
 
 const validationSchema = Yup.object({
   unitPrice: Yup.number().required('Price is required').min(0),
+  wholesalePrice: Yup.number().transform((value, original) => original === '' ? undefined : value).positive('Wholesale price must be positive').optional(),
   sku: Yup.string(),
   stockQuantity: Yup.number().min(0),
 });
 
 export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parentProduct }: Props) {
+  const canViewProductCost = useCanViewProductCost();
+  const canAddStock = useCanAddStock(true);
   const productHook = useProduct();
   const variantTypeHook = useProductVariantType();
   const locationHook = useLocation();
@@ -125,6 +133,7 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
     initialValues: {
       unitPrice: '',
       costPrice: '',
+      wholesalePrice: '',
       sku: '',
       minStockLevel: '',
       maxStockLevel: '',
@@ -138,13 +147,13 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
       }
       setSaving(true);
       try {
-        const variantName = Object.entries(attrValues)
-          .map(([k, v]) => `${v}`)
+        const variantName = Object.values(attrValues)
           .join(' / ');
         const data: any = {
           name: `${parentProduct.name} - ${variantName}`,
           unitPrice: parseFloat(values.unitPrice),
           costPrice: values.costPrice ? parseFloat(values.costPrice) : undefined,
+          wholesalePrice: values.wholesalePrice ? parseFloat(values.wholesalePrice) : null,
           sku: values.sku || undefined,
           minStockLevel: values.minStockLevel ? parseInt(values.minStockLevel) : undefined,
           maxStockLevel: values.maxStockLevel ? parseInt(values.maxStockLevel) : undefined,
@@ -185,6 +194,7 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
     formik.setValues({
       unitPrice: variant.unitPrice?.toString() || '',
       costPrice: variant.costPrice?.toString() || '',
+      wholesalePrice: variant.wholesalePrice?.toString() || '',
       sku: variant.sku || '',
       minStockLevel: variant.minStockLevel?.toString() || '',
       maxStockLevel: variant.maxStockLevel?.toString() || '',
@@ -193,7 +203,7 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
   };
 
   const handleDeleteVariant = async (variant: ProductItem) => {
-    if (!confirm(`Delete variant "${variant.name}"?`)) return;
+    if (!await confirmDialog(`Delete variant "${variant.name}"?`)) return;
     try {
       await productHook.deleteProduct(variant.id);
       toast.success('Variant deleted');
@@ -355,17 +365,24 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
                       )}
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-700 mb-1">Cost Price</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        name="costPrice"
-                        value={formik.values.costPrice}
-                        onChange={formik.handleChange}
-                        className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 bg-white"
-                        placeholder="0.00"
-                      />
+                      <label className="block text-xs text-gray-600 mb-1">Wholesale price (optional)</label>
+                      <input type="number" name="wholesalePrice" min="0.01" step="0.01" value={formik.values.wholesalePrice} onChange={formik.handleChange} onBlur={formik.handleBlur} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                      {formik.touched.wholesalePrice && formik.errors.wholesalePrice && <p className="text-xs text-red-600">{formik.errors.wholesalePrice}</p>}
                     </div>
+                    {canViewProductCost && (
+                      <div>
+                        <label className="block text-xs font-medium text-gray-700 mb-1">Cost Price</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          name="costPrice"
+                          value={formik.values.costPrice}
+                          onChange={formik.handleChange}
+                          className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 bg-white"
+                          placeholder="0.00"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-xs font-medium text-gray-700 mb-1">SKU</label>
                       <input
@@ -449,17 +466,19 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
                               </span>
                             </div>
                             <div className="flex items-center gap-3 mt-1">
-                              <span className="text-sm font-medium text-green-700">LKR {v.unitPrice}</span>
+                              <span className="text-sm font-medium text-green-700">{getCurrencyCode()} {formatMoneyAmount(v.unitPrice)}</span>
                               {v.sku && <span className="text-xs text-gray-500">SKU: {v.sku}</span>}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 ml-3 shrink-0">
-                            <button
-                              onClick={() => stockingVariantId === v.id ? setStockingVariantId(null) : handleAddStockClick(v)}
-                              title="Add stock"
-                              className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded transition-colors">
-                              <PlusCircle className="w-3.5 h-3.5" />
-                            </button>
+                            {canAddStock && (
+                              <button
+                                onClick={() => stockingVariantId === v.id ? setStockingVariantId(null) : handleAddStockClick(v)}
+                                title="Add stock"
+                                className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded transition-colors">
+                                <PlusCircle className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button onClick={() => handleEditVariant(v)}
                               className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors">
                               <Edit2 className="w-3.5 h-3.5" />
@@ -471,7 +490,7 @@ export default function ManageVariantsModal({ isOpen, onClose, onSuccess, parent
                           </div>
                         </div>
                         {/* Inline add-stock form */}
-                        {stockingVariantId === v.id && (
+                        {canAddStock && stockingVariantId === v.id && (
                           <div className="border-t border-green-100 bg-green-50 px-3 py-2.5">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-xs font-semibold text-green-800 whitespace-nowrap">Add Stock:</span>

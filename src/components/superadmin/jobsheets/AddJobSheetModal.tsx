@@ -75,12 +75,12 @@ export default function AddJobSheetModal({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  
+
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [showAddDevice, setShowAddDevice] = useState(false);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
-  
+
   const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
@@ -143,13 +143,14 @@ export default function AddJobSheetModal({
         const response = await getAllStaff(1, 100, {
           branchId: formData.locationId,
           isActive: true,
+          isTechnician: true,
         });
         const staffList = (response as { staff?: Array<{ user: { id: string; name: string; role?: { name: string } } }> })?.staff ?? [];
         setStaffOptions(
           staffList.map((member) => ({
             userId: member.user.id,
             name: member.user.name,
-            roleName: member.user.role?.name ?? 'Staff',
+            roleName: member.user.role?.name ?? 'Technician',
           }))
         );
       } catch (error) {
@@ -230,7 +231,7 @@ export default function AddJobSheetModal({
 
   const loadCustomerDevices = async () => {
     if (!selectedCustomer) return;
-    
+
     setLoadingDevices(true);
     try {
       const response = await getCustomerDevices(selectedCustomer.id);
@@ -473,7 +474,7 @@ export default function AddJobSheetModal({
                       <LoadingSpinner size="sm" />
                     </div>
                   )}
-                  
+
                   {!selectedCustomer && customers.length > 0 && (
                     <div className="mt-2 border border-gray-200 rounded-lg max-h-60 overflow-y-auto">
                       {customers.map((customer) => (
@@ -668,7 +669,7 @@ export default function AddJobSheetModal({
                       {devices.map((device) => {
                         const isAvailable = (device as any).isAvailable !== false;
                         const activeJob = (device as any).activeJob;
-                        
+
                         return (
                           <button
                             key={device.id}
@@ -795,7 +796,7 @@ export default function AddJobSheetModal({
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 disabled:bg-gray-100"
                     >
                       <option value="">
-                        {loadingStaff ? 'Loading staff...' : 'Unassigned'}
+                        {loadingStaff ? 'Loading technicians...' : staffOptions.length ? 'Unassigned' : 'No technicians at this branch'}
                       </option>
                       {staffOptions.map((staff) => (
                         <option key={staff.userId} value={staff.userId}>

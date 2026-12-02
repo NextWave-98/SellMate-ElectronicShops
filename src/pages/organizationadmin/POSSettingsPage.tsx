@@ -1,4 +1,5 @@
 import { SERVICE_INTEGRATIONS } from '../../config/integrations';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Printer,
@@ -16,6 +17,8 @@ import {
   Truck,
   Monitor,
   Send,
+  Ban,
+  Tag,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import useFetch from "../../hooks/useFetch";
@@ -54,7 +57,7 @@ const PRINTERS: Array<{
     badge: "🏆 Popular",
     badgeColor: "bg-yellow-100 text-yellow-800",
     description: "Professional 80mm thermal • USB / LAN / Serial",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
   },
   {
@@ -63,7 +66,7 @@ const PRINTERS: Array<{
     badge: "💰 Budget",
     badgeColor: "bg-green-100  text-green-800",
     description: "Budget 80mm thermal • USB / LAN",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
   },
   {
@@ -72,7 +75,7 @@ const PRINTERS: Array<{
     badge: "⚡ High-speed",
     badgeColor: "bg-orange-100   text-orange-800",
     description: "High-speed 80mm • USB / Serial / Ethernet",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
   },
   {
@@ -81,7 +84,7 @@ const PRINTERS: Array<{
     badge: "🔌 Simple",
     badgeColor: "bg-purple-100 text-purple-800",
     description: "Affordable USB thermal • ESC/POS",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
   },
   {
@@ -90,16 +93,16 @@ const PRINTERS: Array<{
     badge: "📶 Cloud",
     badgeColor: "bg-teal-100   text-teal-800",
     description: "Cloud / Wi-Fi printing from mobile or web",
-    supportedFormats: ["80mm", "58mm", "a4"],
+    supportedFormats: ["80mm", "58mm", "a4", "a3"],
     defaultFormat: "80mm",
   },
   {
     id: "generic-a4",
-    name: "Generic A4 Printer",
-    badge: "📄 A4",
+    name: "Generic A4 / A3 Printer",
+    badge: "📄 A4/A3",
     badgeColor: "bg-gray-100   text-gray-700",
-    description: "Standard office / inkjet / laser – A4 invoice",
-    supportedFormats: ["a4"],
+    description: "Standard office / inkjet / laser – A4 or A3 invoice",
+    supportedFormats: ["a4", "a3"],
     defaultFormat: "a4",
   },
   {
@@ -132,6 +135,7 @@ const PAPER_FORMATS: {
     detail: "58 mm receipt – mini thermal",
   },
   { id: "a4", label: "A4", icon: "📄", detail: "210 × 297 mm – full invoice" },
+  { id: "a3", label: "A3", icon: "📄", detail: "297 × 420 mm – large invoice" },
 ];
 
 const BARCODE_READERS: {
@@ -168,11 +172,17 @@ const DEFAULT_SETTINGS: POSSettings = {
   autoCashDrawer: true,
   autoPrintOnSale: true,
   courierStockAdjustmentOnly: false,
+  receiptUseBranchInfo: false,
+  receiptDisplayName: "",
   billShareEnabled: false,
   billShareEmailEnabled: true,
   billShareSmsEnabled: false,
   billShareWhatsappEnabled: true,
   billShareMessage: null,
+  saleCancelEnabled: true,
+  saleCancelApprovalRequired: false,
+  receiptShowOriginalPrice: false,
+  allowBackdatedSales: false,
 };
 
 interface Branch {
@@ -188,6 +198,8 @@ const POSSettingsPage: React.FC = () => {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedLocationId, setSelectedLocationId] = useState<string>("");
   const [settings, setSettings] = useState<POSSettings>(DEFAULT_SETTINGS);
+  const [branchMaxDiscountPercent, setBranchMaxDiscountPercent] = useState("");
+  const [branchMaxDiscountAmount, setBranchMaxDiscountAmount] = useState("");
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -210,6 +222,20 @@ const POSSettingsPage: React.FC = () => {
   const [centralLocations, setCentralLocations] = useState<Branch[]>([]);
   const { fetchData: fetchAllLocationsData } = useFetch();
   const [orgStaffDiscountHidden, setOrgStaffDiscountHidden] = useState(false);
+  const [orgStaffCostHidden, setOrgStaffCostHidden] = useState(false);
+  const [orgStaffCashDrawerBalanceHidden, setOrgStaffCashDrawerBalanceHidden] =
+    useState(false);
+  const [orgStaffAddStockDisabled, setOrgStaffAddStockDisabled] =
+    useState(false);
+  const [orgEnableMultipleDiscounts, setOrgEnableMultipleDiscounts] =
+    useState(false);
+  const [orgAllowBackdatedSales, setOrgAllowBackdatedSales] = useState(false);
+  const [orgMaxDiscountPercent, setOrgMaxDiscountPercent] = useState("");
+  const [orgMaxDiscountAmount, setOrgMaxDiscountAmount] = useState("");
+  const [orgSaleNumberIncludeBranchCode, setOrgSaleNumberIncludeBranchCode] =
+    useState(false);
+  const [orgMaxCustomerAdvanceBalance, setOrgMaxCustomerAdvanceBalance] =
+    useState("");
   const [orgCustomerDisplayEnabled, setOrgCustomerDisplayEnabled] =
     useState(false);
   const [orgDefaultDiscountType, setOrgDefaultDiscountType] = useState<
@@ -219,6 +245,7 @@ const POSSettingsPage: React.FC = () => {
   const [orgDefaultFormat, setOrgDefaultFormat] = useState<PaperFormat>("80mm");
   const [orgWhatsappLink, setOrgWhatsappLink] = useState("");
   const [orgStaffManagementEnabled, setOrgStaffManagementEnabled] = useState(true);
+  const [orgStaffLeadDeleteEnabled, setOrgStaffLeadDeleteEnabled] = useState(false);
   const [orgSupplierOrdersEnabled, setOrgSupplierOrdersEnabled] = useState(true);
   // Warranty starts OFF, unlike the two above. An organization asks for it.
   const [orgWarrantyEnabled, setOrgWarrantyEnabled] = useState(false);
@@ -245,6 +272,35 @@ const POSSettingsPage: React.FC = () => {
       );
       setOrgCentralLocationId(businessData.centralInventoryLocationId ?? "");
       setOrgStaffDiscountHidden(businessData.posStaffDiscountHidden ?? false);
+      setOrgStaffCostHidden(businessData.posStaffCostHidden ?? false);
+      setOrgStaffCashDrawerBalanceHidden(
+        businessData.posStaffCashDrawerBalanceHidden ?? false,
+      );
+      setOrgStaffAddStockDisabled(
+        businessData.posStaffAddStockDisabled ?? false,
+      );
+      setOrgEnableMultipleDiscounts(
+        businessData.posEnableMultipleDiscounts ?? false,
+      );
+      setOrgAllowBackdatedSales(businessData.posAllowBackdatedSales ?? false);
+      setOrgMaxDiscountPercent(
+        businessData.posMaxDiscountPercent != null
+          ? String(businessData.posMaxDiscountPercent)
+          : "",
+      );
+      setOrgMaxDiscountAmount(
+        businessData.posMaxDiscountAmount != null
+          ? String(businessData.posMaxDiscountAmount)
+          : "",
+      );
+      setOrgSaleNumberIncludeBranchCode(
+        businessData.posSaleNumberIncludeBranchCode ?? false,
+      );
+      setOrgMaxCustomerAdvanceBalance(
+        businessData.posMaxCustomerAdvanceBalance != null
+          ? String(businessData.posMaxCustomerAdvanceBalance)
+          : "",
+      );
       setOrgCustomerDisplayEnabled(
         businessData.posCustomerDisplayEnabled ?? false,
       );
@@ -261,6 +317,7 @@ const POSSettingsPage: React.FC = () => {
       );
       setOrgWhatsappLink(businessData.whatsappGroupLink ?? "");
       setOrgStaffManagementEnabled(businessData.staffManagementEnabled ?? true);
+      setOrgStaffLeadDeleteEnabled(businessData.posStaffLeadDeleteEnabled ?? false);
       setOrgSupplierOrdersEnabled(businessData.supplierOrdersEnabled ?? true);
       setOrgWarrantyEnabled(businessData.warrantyEnabled ?? false);
       setOrgWarrantyAutoGenerate(businessData.warrantyAutoGenerate ?? true);
@@ -285,6 +342,21 @@ const POSSettingsPage: React.FC = () => {
         ? orgCentralLocationId
         : undefined,
       posStaffDiscountHidden: orgStaffDiscountHidden,
+      posStaffCostHidden: orgStaffCostHidden,
+      posStaffCashDrawerBalanceHidden: orgStaffCashDrawerBalanceHidden,
+      posStaffAddStockDisabled: orgStaffAddStockDisabled,
+      posEnableMultipleDiscounts: orgEnableMultipleDiscounts,
+      posAllowBackdatedSales: orgAllowBackdatedSales,
+      posMaxDiscountPercent: orgMaxDiscountPercent.trim()
+        ? parseFloat(orgMaxDiscountPercent)
+        : null,
+      posMaxDiscountAmount: orgMaxDiscountAmount.trim()
+        ? parseFloat(orgMaxDiscountAmount)
+        : null,
+      posSaleNumberIncludeBranchCode: orgSaleNumberIncludeBranchCode,
+      posMaxCustomerAdvanceBalance: orgMaxCustomerAdvanceBalance.trim()
+        ? parseFloat(orgMaxCustomerAdvanceBalance)
+        : null,
       posCustomerDisplayEnabled: orgCustomerDisplayEnabled,
       posDefaultDiscountType: orgStaffDiscountHidden
         ? orgDefaultDiscountType
@@ -295,6 +367,7 @@ const POSSettingsPage: React.FC = () => {
       posDefaultFormat: orgDefaultFormat,
       whatsappGroupLink: orgWhatsappLink || undefined,
       staffManagementEnabled: orgStaffManagementEnabled,
+      posStaffLeadDeleteEnabled: orgStaffLeadDeleteEnabled,
       supplierOrdersEnabled: orgSupplierOrdersEnabled,
       warrantyEnabled: orgWarrantyEnabled,
       warrantyAutoGenerate: orgWarrantyAutoGenerate,
@@ -313,12 +386,22 @@ const POSSettingsPage: React.FC = () => {
     orgCentralizedInventory,
     orgCentralLocationId,
     orgStaffDiscountHidden,
+    orgStaffCostHidden,
+    orgStaffCashDrawerBalanceHidden,
+    orgStaffAddStockDisabled,
+    orgEnableMultipleDiscounts,
+    orgAllowBackdatedSales,
+    orgMaxDiscountPercent,
+    orgMaxDiscountAmount,
+    orgSaleNumberIncludeBranchCode,
+    orgMaxCustomerAdvanceBalance,
     orgCustomerDisplayEnabled,
     orgDefaultDiscountType,
     orgDefaultDiscountValue,
     orgDefaultFormat,
     orgWhatsappLink,
     orgStaffManagementEnabled,
+    orgStaffLeadDeleteEnabled,
     orgSupplierOrdersEnabled,
     orgWarrantyEnabled,
     orgWarrantyAutoGenerate,
@@ -366,11 +449,19 @@ const POSSettingsPage: React.FC = () => {
           barcodeReaderType?: string;
           autoCashDrawer?: boolean;
           autoPrintOnSale?: boolean;
+          receiptUseBranchInfo?: boolean;
+          receiptDisplayName?: string;
           billShareEnabled?: boolean;
           billShareEmailEnabled?: boolean;
           billShareSmsEnabled?: boolean;
           billShareWhatsappEnabled?: boolean;
           billShareMessage?: string | null;
+          saleCancelEnabled?: boolean;
+          saleCancelApprovalRequired?: boolean;
+          receiptShowOriginalPrice?: boolean;
+          allowBackdatedSales?: boolean;
+          branchMaxDiscountPercent?: number | string | null;
+          branchMaxDiscountAmount?: number | string | null;
         } | null;
         if (d) {
           setSettings({
@@ -385,6 +476,10 @@ const POSSettingsPage: React.FC = () => {
             autoCashDrawer: d.autoCashDrawer ?? DEFAULT_SETTINGS.autoCashDrawer,
             autoPrintOnSale:
               d.autoPrintOnSale ?? DEFAULT_SETTINGS.autoPrintOnSale,
+            receiptUseBranchInfo:
+              d.receiptUseBranchInfo ?? DEFAULT_SETTINGS.receiptUseBranchInfo,
+            receiptDisplayName:
+              d.receiptDisplayName ?? DEFAULT_SETTINGS.receiptDisplayName,
             courierStockAdjustmentOnly:
               DEFAULT_SETTINGS.courierStockAdjustmentOnly,
             billShareEnabled:
@@ -398,7 +493,27 @@ const POSSettingsPage: React.FC = () => {
               DEFAULT_SETTINGS.billShareWhatsappEnabled,
             billShareMessage:
               d.billShareMessage ?? DEFAULT_SETTINGS.billShareMessage,
+            saleCancelEnabled:
+              d.saleCancelEnabled ?? DEFAULT_SETTINGS.saleCancelEnabled,
+            saleCancelApprovalRequired:
+              d.saleCancelApprovalRequired ??
+              DEFAULT_SETTINGS.saleCancelApprovalRequired,
+            receiptShowOriginalPrice:
+              d.receiptShowOriginalPrice ??
+              DEFAULT_SETTINGS.receiptShowOriginalPrice,
+            allowBackdatedSales:
+              d.allowBackdatedSales ?? DEFAULT_SETTINGS.allowBackdatedSales,
           });
+          setBranchMaxDiscountPercent(
+            d.branchMaxDiscountPercent != null
+              ? String(d.branchMaxDiscountPercent)
+              : "",
+          );
+          setBranchMaxDiscountAmount(
+            d.branchMaxDiscountAmount != null
+              ? String(d.branchMaxDiscountAmount)
+              : "",
+          );
         }
       })
       .finally(() => setLoadingSettings(false));
@@ -419,12 +534,23 @@ const POSSettingsPage: React.FC = () => {
         defaultFormat: settings.defaultFormat,
         barcodeReaderType: settings.barcodeReaderType,
         autoCashDrawer: settings.autoCashDrawer,
+        receiptUseBranchInfo: settings.receiptUseBranchInfo,
+        receiptDisplayName: settings.receiptDisplayName.trim() || null,
         // Organization-wide, saved from this page only.
         billShareEnabled: settings.billShareEnabled,
         billShareEmailEnabled: settings.billShareEmailEnabled,
         billShareSmsEnabled: settings.billShareSmsEnabled,
         billShareWhatsappEnabled: settings.billShareWhatsappEnabled,
         billShareMessage: settings.billShareMessage,
+        saleCancelEnabled: settings.saleCancelEnabled,
+        saleCancelApprovalRequired: settings.saleCancelApprovalRequired,
+        receiptShowOriginalPrice: settings.receiptShowOriginalPrice,
+        branchMaxDiscountPercent: branchMaxDiscountPercent.trim()
+          ? parseFloat(branchMaxDiscountPercent)
+          : null,
+        branchMaxDiscountAmount: branchMaxDiscountAmount.trim()
+          ? parseFloat(branchMaxDiscountAmount)
+          : null,
       },
       silent: true,
       showToastOnError: false,
@@ -435,7 +561,13 @@ const POSSettingsPage: React.FC = () => {
     } else {
       toast.error(res?.message || "Failed to save POS settings");
     }
-  }, [selectedLocationId, settings, fetchSettingsData]);
+  }, [
+    selectedLocationId,
+    settings,
+    fetchSettingsData,
+    branchMaxDiscountPercent,
+    branchMaxDiscountAmount,
+  ]);
 
   const handleReset = useCallback(async () => {
     if (!selectedLocationId) {
@@ -488,10 +620,10 @@ const POSSettingsPage: React.FC = () => {
       </div>
 
       {/* ── Organization-wide POS Defaults ── */}
-      <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-[#1e3a8a]/20 shadow-sm overflow-hidden">
-        <div className="flex items-center gap-3 px-6 py-4 border-b border-white/20 bg-blue-50/30">
-          <div className="bg-blue-100 p-2 rounded-lg">
-            <Building2 className="w-5 h-5 text-[#1e3a8a]" />
+      <div className="glass-card overflow-hidden">
+        <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
+          <div className="bg-brand-orange/10 p-2 rounded-xl">
+            <Building2 className="w-5 h-5 text-brand-orange" />
           </div>
           <div>
             <h3 className="text-sm font-bold text-gray-900">
@@ -520,7 +652,7 @@ const POSSettingsPage: React.FC = () => {
                   />
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
-                      orgAutoPrint ? "bg-[#1e3a8a]" : "bg-gray-300"
+                      orgAutoPrint ? "bg-brand-orange" : "bg-gray-300"
                     }`}
                   />
                   <div
@@ -531,11 +663,11 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Receipt
-                    className={`w-4 h-4 ${orgAutoPrint ? "text-[#1e3a8a]" : "text-gray-400"}`}
+                    className={`w-4 h-4 ${orgAutoPrint ? "text-brand-orange" : "text-gray-400"}`}
                   />
                   <div>
                     <p
-                      className={`text-sm font-semibold ${orgAutoPrint ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                      className={`text-sm font-semibold ${orgAutoPrint ? "text-brand-orange" : "text-gray-700"}`}
                     >
                       Auto-print receipt after sale
                     </p>
@@ -561,7 +693,7 @@ const POSSettingsPage: React.FC = () => {
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
                       orgSameBarcodeSameInventory
-                        ? "bg-[#1e3a8a]"
+                        ? "bg-brand-orange"
                         : "bg-gray-300"
                     }`}
                   />
@@ -575,11 +707,11 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <ScanLine
-                    className={`w-4 h-4 ${orgSameBarcodeSameInventory ? "text-[#1e3a8a]" : "text-gray-400"}`}
+                    className={`w-4 h-4 ${orgSameBarcodeSameInventory ? "text-brand-orange" : "text-gray-400"}`}
                   />
                   <div>
                     <p
-                      className={`text-sm font-semibold ${orgSameBarcodeSameInventory ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                      className={`text-sm font-semibold ${orgSameBarcodeSameInventory ? "text-brand-orange" : "text-gray-700"}`}
                     >
                       Same barcode, same inventory
                     </p>
@@ -606,7 +738,7 @@ const POSSettingsPage: React.FC = () => {
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
                       orgCourierStockAdjustmentOnly
-                        ? "bg-[#1e3a8a]"
+                        ? "bg-brand-orange"
                         : "bg-gray-300"
                     }`}
                   />
@@ -620,11 +752,11 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Truck
-                    className={`w-4 h-4 ${orgCourierStockAdjustmentOnly ? "text-[#1e3a8a]" : "text-gray-400"}`}
+                    className={`w-4 h-4 ${orgCourierStockAdjustmentOnly ? "text-brand-orange" : "text-gray-400"}`}
                   />
                   <div>
                     <p
-                      className={`text-sm font-semibold ${orgCourierStockAdjustmentOnly ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                      className={`text-sm font-semibold ${orgCourierStockAdjustmentOnly ? "text-brand-orange" : "text-gray-700"}`}
                     >
                       Courier stock adjustment only
                     </p>
@@ -651,7 +783,7 @@ const POSSettingsPage: React.FC = () => {
                   />
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
-                      orgCentralizedInventory ? "bg-[#1e3a8a]" : "bg-gray-300"
+                      orgCentralizedInventory ? "bg-brand-orange" : "bg-gray-300"
                     }`}
                   />
                   <div
@@ -664,11 +796,11 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Building2
-                    className={`w-4 h-4 ${orgCentralizedInventory ? "text-[#1e3a8a]" : "text-gray-400"}`}
+                    className={`w-4 h-4 ${orgCentralizedInventory ? "text-brand-orange" : "text-gray-400"}`}
                   />
                   <div>
                     <p
-                      className={`text-sm font-semibold ${orgCentralizedInventory ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                      className={`text-sm font-semibold ${orgCentralizedInventory ? "text-brand-orange" : "text-gray-700"}`}
                     >
                       Centralized inventory (single warehouse)
                     </p>
@@ -692,7 +824,7 @@ const POSSettingsPage: React.FC = () => {
                   <select
                     value={orgCentralLocationId}
                     onChange={(e) => setOrgCentralLocationId(e.target.value)}
-                    className="w-full max-w-md border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                    className="w-full max-w-md border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                   >
                     <option value="">  Select warehouse / location  </option>
                     {centralLocations.map((loc) => (
@@ -719,7 +851,7 @@ const POSSettingsPage: React.FC = () => {
                   />
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
-                      orgStaffDiscountHidden ? "bg-[#1e3a8a]" : "bg-gray-300"
+                      orgStaffDiscountHidden ? "bg-brand-orange" : "bg-gray-300"
                     }`}
                   />
                   <div
@@ -730,13 +862,127 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div>
                   <p
-                    className={`text-sm font-semibold ${orgStaffDiscountHidden ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                    className={`text-sm font-semibold ${orgStaffDiscountHidden ? "text-brand-orange" : "text-gray-700"}`}
                   >
                     Hide discount editing from staff
                   </p>
                   <p className="text-xs text-gray-500">
                     When enabled, staff cannot change discounts in Quick POS or
                     POS. The default discount below is applied automatically.
+                  </p>
+                </div>
+              </label>
+
+              {/* Staff cost price visibility */}
+              <label className="flex items-center gap-4 cursor-pointer select-none">
+                <div className="relative shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={orgStaffCostHidden}
+                    onChange={(e) => setOrgStaffCostHidden(e.target.checked)}
+                  />
+                  <div
+                    className={`w-12 h-6 rounded-full transition-colors ${
+                      orgStaffCostHidden ? "bg-brand-orange" : "bg-gray-300"
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                      orgStaffCostHidden ? "translate-x-6" : "translate-x-0"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <p
+                    className={`text-sm font-semibold ${orgStaffCostHidden ? "text-brand-orange" : "text-gray-700"}`}
+                  >
+                    Hide cost price from staff
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    When enabled, staff cannot see product cost prices in stock,
+                    products, or POS — even if they have product permissions.
+                    Admins and managers still see cost.
+                  </p>
+                </div>
+              </label>
+
+              {/* Staff cash drawer balance visibility */}
+              <label className="flex items-center gap-4 cursor-pointer select-none">
+                <div className="relative shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={orgStaffCashDrawerBalanceHidden}
+                    onChange={(e) =>
+                      setOrgStaffCashDrawerBalanceHidden(e.target.checked)
+                    }
+                  />
+                  <div
+                    className={`w-12 h-6 rounded-full transition-colors ${
+                      orgStaffCashDrawerBalanceHidden
+                        ? "bg-brand-orange"
+                        : "bg-gray-300"
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                      orgStaffCashDrawerBalanceHidden
+                        ? "translate-x-6"
+                        : "translate-x-0"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <p
+                    className={`text-sm font-semibold ${orgStaffCashDrawerBalanceHidden ? "text-brand-orange" : "text-gray-700"}`}
+                  >
+                    Hide cash drawer balance from staff
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    When enabled, staff cannot see expected cash, day balance, or
+                    register totals in POS. They can still open and close the
+                    drawer. Admins and managers still see balances.
+                  </p>
+                </div>
+              </label>
+
+              {/* Block staff from adding stock */}
+              <label className="flex items-center gap-4 cursor-pointer select-none">
+                <div className="relative shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={orgStaffAddStockDisabled}
+                    onChange={(e) =>
+                      setOrgStaffAddStockDisabled(e.target.checked)
+                    }
+                  />
+                  <div
+                    className={`w-12 h-6 rounded-full transition-colors ${
+                      orgStaffAddStockDisabled
+                        ? "bg-brand-orange"
+                        : "bg-gray-300"
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                      orgStaffAddStockDisabled
+                        ? "translate-x-6"
+                        : "translate-x-0"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <p
+                    className={`text-sm font-semibold ${orgStaffAddStockDisabled ? "text-brand-orange" : "text-gray-700"}`}
+                  >
+                    Block staff from adding stock
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    When enabled, staff cannot add or adjust stock — even if
+                    they have inventory permissions. Admins and managers can
+                    still add stock.
                   </p>
                 </div>
               </label>
@@ -754,9 +1000,9 @@ const POSSettingsPage: React.FC = () => {
                           e.target.value as "FIXED" | "PERCENTAGE",
                         )
                       }
-                      className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                      className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                     >
-                      <option value="FIXED">Fixed amount (LKR)</option>
+                      <option value="FIXED">Fixed amount ({getCurrencyCode()})</option>
                       <option value="PERCENTAGE">Percentage (%)</option>
                     </select>
                   </div>
@@ -771,11 +1017,100 @@ const POSSettingsPage: React.FC = () => {
                       value={orgDefaultDiscountValue}
                       onChange={(e) => setOrgDefaultDiscountValue(e.target.value)}
                       placeholder="0"
-                      className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                      className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                     />
                   </div>
                 </div>
               )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    Max discount % (blank = unlimited)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={orgMaxDiscountPercent}
+                    onChange={(e) => setOrgMaxDiscountPercent(e.target.value)}
+                    placeholder="e.g. 20"
+                    className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    Max discount {getCurrencyCode()} (blank = unlimited)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={orgMaxDiscountAmount}
+                    onChange={(e) => setOrgMaxDiscountAmount(e.target.value)}
+                    placeholder="e.g. 5000"
+                    className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  Max customer advance balance {getCurrencyCode()} (blank = unlimited)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={orgMaxCustomerAdvanceBalance}
+                  onChange={(e) => setOrgMaxCustomerAdvanceBalance(e.target.value)}
+                  placeholder="e.g. 50000"
+                  className="w-full max-w-sm px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Blocks new partial/advance sales when a customer&apos;s open
+                  balance would exceed this amount. Per-customer override is on
+                  the customer record.
+                </p>
+              </div>
+
+              <label className="flex items-center gap-4 cursor-pointer select-none">
+                <div className="relative shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={orgSaleNumberIncludeBranchCode}
+                    onChange={(e) =>
+                      setOrgSaleNumberIncludeBranchCode(e.target.checked)
+                    }
+                  />
+                  <div
+                    className={`w-12 h-6 rounded-full transition-colors ${
+                      orgSaleNumberIncludeBranchCode
+                        ? "bg-brand-orange"
+                        : "bg-gray-300"
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                      orgSaleNumberIncludeBranchCode
+                        ? "translate-x-6"
+                        : "translate-x-0"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <p
+                    className={`text-sm font-semibold ${orgSaleNumberIncludeBranchCode ? "text-brand-orange" : "text-gray-700"}`}
+                  >
+                    Include branch code in sale numbers
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    Example: SALE-COL-2026-0174. Off keeps SALE-2026-0174.
+                  </p>
+                </div>
+              </label>
 
               {/* Customer-facing second display */}
               <label className="flex items-center gap-4 cursor-pointer select-none">
@@ -791,7 +1126,7 @@ const POSSettingsPage: React.FC = () => {
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
                       orgCustomerDisplayEnabled
-                        ? "bg-[#1e3a8a]"
+                        ? "bg-brand-orange"
                         : "bg-gray-300"
                     }`}
                   />
@@ -805,11 +1140,11 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Monitor
-                    className={`w-4 h-4 ${orgCustomerDisplayEnabled ? "text-[#1e3a8a]" : "text-gray-400"}`}
+                    className={`w-4 h-4 ${orgCustomerDisplayEnabled ? "text-brand-orange" : "text-gray-400"}`}
                   />
                   <div>
                     <p
-                      className={`text-sm font-semibold ${orgCustomerDisplayEnabled ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                      className={`text-sm font-semibold ${orgCustomerDisplayEnabled ? "text-brand-orange" : "text-gray-700"}`}
                     >
                       Customer display screen
                     </p>
@@ -837,10 +1172,10 @@ const POSSettingsPage: React.FC = () => {
                       key={fmt.id}
                       type="button"
                       onClick={() => setOrgDefaultFormat(fmt.id)}
-                      className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium border transition-colors ${
+                      className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
                         orgDefaultFormat === fmt.id
-                          ? "bg-[#1e3a8a] text-white border-[#1e3a8a]"
-                          : "bg-white/40 backdrop-blur-sm text-gray-700 border-white/40 hover:border-[#1e3a8a]/40"
+                          ? "bg-brand-orange text-white border-brand-orange"
+                          : "bg-white/70 text-ink border-ink/10 hover:bg-white hover:border-ink/20"
                       }`}
                     >
                       <span>{fmt.icon}</span>
@@ -861,7 +1196,7 @@ const POSSettingsPage: React.FC = () => {
                   />
                   <div
                     className={`w-12 h-6 rounded-full transition-colors ${
-                      orgAutoCashDrawer ? "bg-[#1e3a8a]" : "bg-gray-300"
+                      orgAutoCashDrawer ? "bg-brand-orange" : "bg-gray-300"
                     }`}
                   />
                   <div
@@ -872,11 +1207,11 @@ const POSSettingsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Wallet
-                    className={`w-4 h-4 ${orgAutoCashDrawer ? "text-[#1e3a8a]" : "text-gray-400"}`}
+                    className={`w-4 h-4 ${orgAutoCashDrawer ? "text-brand-orange" : "text-gray-400"}`}
                   />
                   <div>
                     <p
-                      className={`text-sm font-semibold ${orgAutoCashDrawer ? "text-[#1e3a8a]" : "text-gray-700"}`}
+                      className={`text-sm font-semibold ${orgAutoCashDrawer ? "text-brand-orange" : "text-gray-700"}`}
                     >
                       Auto cash-drawer (cashier prompt)
                     </p>
@@ -903,11 +1238,11 @@ const POSSettingsPage: React.FC = () => {
                   value={orgWhatsappLink}
                   onChange={(e) => setOrgWhatsappLink(e.target.value)}
                   placeholder="https://chat.whatsapp.com/..."
-                  className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+                  className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
                 />
               </div>
 
-              <div className="rounded-xl border border-white/40 bg-white/20 p-4 space-y-3">
+              <div className="rounded-2xl border border-border bg-white/50 p-4 space-y-3">
                 <p className="text-sm font-semibold text-gray-800">Organization Features</p>
                 <p className="text-xs text-gray-500">
                   Enable modules for this organization. Users still need the correct permissions to access them.
@@ -922,6 +1257,20 @@ const POSSettingsPage: React.FC = () => {
                   <span>
                     <span className="text-sm font-medium text-gray-800">Staff Management</span>
                     <p className="text-xs text-gray-500">Allow creating and managing staff members.</p>
+                  </span>
+                </label>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={orgStaffLeadDeleteEnabled}
+                    onChange={(e) => setOrgStaffLeadDeleteEnabled(e.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>
+                    <span className="text-sm font-medium text-gray-800">Staff can delete leads</span>
+                    <p className="text-xs text-gray-500">
+                      Off by default. When on, Staff may delete leads in Leads Inbox. Admin and Manager always can.
+                    </p>
                   </span>
                 </label>
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -952,6 +1301,48 @@ const POSSettingsPage: React.FC = () => {
                     </p>
                   </span>
                 </label>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={orgEnableMultipleDiscounts}
+                    onChange={(e) =>
+                      setOrgEnableMultipleDiscounts(e.target.checked)
+                    }
+                    className="mt-1"
+                  />
+                  <span>
+                    <span className="text-sm font-medium text-gray-800">
+                      Multiple Discounts
+                    </span>
+                    <p className="text-xs text-gray-500">
+                      Allow Quick POS cashiers to apply two sequential percentage
+                      discounts on one bill. Receipts show the combined percentage
+                      (sum) and the actual sequential discount amount. Off by
+                      default for existing organizations.
+                    </p>
+                  </span>
+                </label>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={orgAllowBackdatedSales}
+                    onChange={(e) =>
+                      setOrgAllowBackdatedSales(e.target.checked)
+                    }
+                    className="mt-1"
+                  />
+                  <span>
+                    <span className="text-sm font-medium text-gray-800">
+                      Allow Backdated Sales
+                    </span>
+                    <p className="text-xs text-gray-500">
+                      Show an optional sale date on Quick POS so cashiers can
+                      record an older bill. Stock and payments still run as a
+                      normal sale; create and report dates use the chosen day.
+                      Off by default.
+                    </p>
+                  </span>
+                </label>
                 {orgWarrantyEnabled && (
                   <label className="flex items-start gap-3 cursor-pointer pl-7">
                     <input
@@ -978,7 +1369,7 @@ const POSSettingsPage: React.FC = () => {
               <button
                 onClick={handleSaveOrgDefaults}
                 disabled={savingOrg}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1e3a8a] hover:bg-[#1e3a8a]/90 disabled:opacity-50 text-white text-sm font-semibold transition-colors shadow-sm"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-orange hover:bg-brand-orange-dark disabled:opacity-50 text-white text-sm font-semibold transition-colors shadow-sm"
               >
                 <Save className="w-4 h-4" />
                 {savingOrg ? "Saving…" : "Save Organization Defaults"}
@@ -1199,6 +1590,45 @@ const POSSettingsPage: React.FC = () => {
             </div>
           </SectionCard>
 
+          <SectionCard
+            icon={<span className="text-lg">%</span>}
+            title="Branch discount limits"
+            subtitle="Override org max discount for this branch (blank = inherit org)"
+            iconBg="bg-violet-50"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  Max discount %
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={branchMaxDiscountPercent}
+                  onChange={(e) => setBranchMaxDiscountPercent(e.target.value)}
+                  placeholder="Inherit org"
+                  className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  Max discount {getCurrencyCode()}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={branchMaxDiscountAmount}
+                  onChange={(e) => setBranchMaxDiscountAmount(e.target.value)}
+                  placeholder="Inherit org"
+                  className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30"
+                />
+              </div>
+            </div>
+          </SectionCard>
+
           {/* ── Section 4: Cash Drawer ── */}
           <SectionCard
             icon={<Wallet className="w-5 h-5 text-orange-600" />}
@@ -1239,6 +1669,234 @@ const POSSettingsPage: React.FC = () => {
                 <p className="text-xs text-gray-500">
                   When enabled, a blue overlay reminds cashiers to open the cash
                   drawer after a cash sale.
+                </p>
+              </div>
+            </label>
+          </SectionCard>
+
+          {/* ── Section 5: Receipt header ── */}
+          <SectionCard
+            icon={<Building2 className="w-5 h-5 text-orange-600" />}
+            title="Receipt Header"
+            subtitle="Whose name, address and phone number print at the top of the bill"
+            iconBg="bg-orange-50"
+          >
+            <label className="flex items-center gap-4 cursor-pointer select-none">
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={settings.receiptUseBranchInfo}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      receiptUseBranchInfo: e.target.checked,
+                    }))
+                  }
+                />
+                <div
+                  className={`w-12 h-6 rounded-full transition-colors ${
+                    settings.receiptUseBranchInfo
+                      ? "bg-orange-500"
+                      : "bg-gray-300"
+                  }`}
+                />
+                <div
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                    settings.receiptUseBranchInfo
+                      ? "translate-x-6"
+                      : "translate-x-0"
+                  }`}
+                />
+              </div>
+              <div>
+                <p
+                  className={`text-sm font-semibold ${settings.receiptUseBranchInfo ? "text-orange-700" : "text-gray-700"}`}
+                >
+                  {settings.receiptUseBranchInfo
+                    ? "This branch's details"
+                    : "Organization details"}
+                </p>
+                <p className="text-xs text-gray-500">
+                  {settings.receiptUseBranchInfo
+                    ? "Bills print this branch's own name, address, phone numbers and email. Any field left blank on the branch falls back to the organization's."
+                    : "Bills print the organization's name, address and phone number. This is the default."}
+                </p>
+              </div>
+            </label>
+
+            {settings.receiptUseBranchInfo && (
+              <p className="mt-3 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                Set this branch's address, phone numbers and logo under{" "}
+                <span className="font-semibold">Shops</span>  a branch with no
+                logo of its own keeps printing the organization's. The website
+                always comes from the organization.
+              </p>
+            )}
+
+            <div className="mt-4">
+              <label className="block text-xs font-medium text-gray-600 mb-1">
+                Name printed on bill
+              </label>
+              <input
+                type="text"
+                value={settings.receiptDisplayName}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    receiptDisplayName: e.target.value,
+                  }))
+                }
+                placeholder="Leave blank to use branch / organization name"
+                maxLength={255}
+                className="w-full px-3 py-2 text-sm border border-white/40 rounded-xl bg-white/30 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Optional. Overrides only the store name on receipts for this
+                branch — does not rename the shop itself.
+              </p>
+            </div>
+          </SectionCard>
+
+          {/* ── Section: Selling price vs customer price on the bill ── */}
+          <SectionCard
+            icon={<Tag className="w-5 h-5 text-emerald-600" />}
+            title="Show Discount Savings on Bill"
+            subtitle="Organization-wide: applies to every branch"
+            iconBg="bg-emerald-50"
+          >
+            <label className="flex items-center gap-4 cursor-pointer select-none">
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={settings.receiptShowOriginalPrice}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      receiptShowOriginalPrice: e.target.checked,
+                    }))
+                  }
+                />
+                <div
+                  className={`w-12 h-6 rounded-full transition-colors ${
+                    settings.receiptShowOriginalPrice
+                      ? "bg-emerald-500"
+                      : "bg-gray-300"
+                  }`}
+                />
+                <div
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                    settings.receiptShowOriginalPrice
+                      ? "translate-x-6"
+                      : "translate-x-0"
+                  }`}
+                />
+              </div>
+              <div>
+                <p
+                  className={`text-sm font-semibold ${settings.receiptShowOriginalPrice ? "text-emerald-700" : "text-gray-700"}`}
+                >
+                  {settings.receiptShowOriginalPrice ? "Enabled" : "Disabled"}
+                </p>
+                <p className="text-xs text-gray-500">
+                  {settings.receiptShowOriginalPrice
+                    ? 'Each discounted item prints "Selling Price" and "Your Price", and the bill shows a "You Saved" total.'
+                    : "Bills print as usual, without the selling price comparison."}
+                </p>
+              </div>
+            </label>
+          </SectionCard>
+
+          {/* ── Section: Quick POS sale cancel ── */}
+          <SectionCard
+            icon={<Ban className="w-5 h-5 text-red-600" />}
+            title="Cancel Sale in Quick POS"
+            subtitle="Organization-wide: applies to every branch"
+            iconBg="bg-red-50"
+          >
+            <label className="flex items-center gap-4 cursor-pointer select-none">
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={settings.saleCancelEnabled}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      saleCancelEnabled: e.target.checked,
+                    }))
+                  }
+                />
+                <div
+                  className={`w-12 h-6 rounded-full transition-colors ${
+                    settings.saleCancelEnabled ? "bg-emerald-500" : "bg-gray-300"
+                  }`}
+                />
+                <div
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                    settings.saleCancelEnabled ? "translate-x-6" : "translate-x-0"
+                  }`}
+                />
+              </div>
+              <div>
+                <p
+                  className={`text-sm font-semibold ${settings.saleCancelEnabled ? "text-emerald-700" : "text-gray-700"}`}
+                >
+                  {settings.saleCancelEnabled ? "Enabled" : "Disabled"}
+                </p>
+                <p className="text-xs text-gray-500">
+                  {settings.saleCancelEnabled
+                    ? 'Cashiers see a "Cancel" button on recent sales and on the sale success screen.'
+                    : "The Cancel button is hidden in Quick POS. Returns / refunds still work."}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-center gap-4 cursor-pointer select-none mt-5 pt-5 border-t border-white/30">
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={settings.saleCancelApprovalRequired}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      saleCancelApprovalRequired: e.target.checked,
+                    }))
+                  }
+                />
+                <div
+                  className={`w-12 h-6 rounded-full transition-colors ${
+                    settings.saleCancelApprovalRequired
+                      ? "bg-amber-500"
+                      : "bg-gray-300"
+                  }`}
+                />
+                <div
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                    settings.saleCancelApprovalRequired
+                      ? "translate-x-6"
+                      : "translate-x-0"
+                  }`}
+                />
+              </div>
+              <div>
+                <p
+                  className={`text-sm font-semibold ${
+                    settings.saleCancelApprovalRequired
+                      ? "text-amber-700"
+                      : "text-gray-700"
+                  }`}
+                >
+                  {settings.saleCancelApprovalRequired
+                    ? "Admin approval required"
+                    : "Immediate cancel"}
+                </p>
+                <p className="text-xs text-gray-500">
+                  {settings.saleCancelApprovalRequired
+                    ? "Staff cancel requests wait in Pending Cancel Approvals until an Admin approves or rejects. Admins still cancel immediately."
+                    : "Anyone with cancel permission can cancel a sale immediately."}
                 </p>
               </div>
             </label>
@@ -1364,13 +2022,13 @@ const POSSettingsPage: React.FC = () => {
                         billShareMessage: e.target.value || null,
                       }))
                     }
-                    placeholder="{{shop}} - Bill {{invoice}} Rs {{total}}. View: {{link}}"
+                    placeholder={`{{shop}} - Bill {{invoice}} ${getCurrencyCode()} {{total}}. View: {{link}}`}
                     className="mt-2 w-full px-3 py-2.5 rounded-xl border border-white/40 bg-white/70 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                   />
                   <p className="mt-1.5 text-[11px] text-gray-500">
                     Placeholders: {"{{customer}}"} {"{{shop}}"} {"{{invoice}}"}{" "}
                     {"{{total}}"} {"{{link}}"}. Leave blank for the default. Keep
-                    it short — SMS is billed per 160 characters.
+                    it short  SMS is billed per 160 characters.
                   </p>
                 </div>
               </div>

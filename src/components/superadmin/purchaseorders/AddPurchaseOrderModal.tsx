@@ -1,3 +1,6 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
+import { matchesNameSearch } from '@/utils/nameSearch';
 import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, Search, ChevronDown, Pencil, PackagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,6 +12,16 @@ import AsyncSearchSelect from '../../common/AsyncSearchSelect';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
+import {
+  decimalsOf,
+  formatQty,
+  parseQtyInput,
+  qtyFieldLabel,
+  stepOf,
+  unitOf,
+  validateQty,
+  type UomProduct,
+} from '../../../utils/qty';
 
 interface AddPurchaseOrderModalProps {
   isOpen: boolean;
@@ -17,6 +30,14 @@ interface AddPurchaseOrderModalProps {
   initialSupplierId?: string;
 }
 
+type ProductOption = {
+  id: string;
+  name: string;
+  productCode: string;
+  unitPrice: number;
+  costPrice?: number;
+} & UomProduct;
+
 interface OrderItem {
   productId: string;
   productName?: string;
@@ -24,6 +45,11 @@ interface OrderItem {
   unitPrice: number;
   discountPercent: number;
   taxPercent: number;
+  sellBy?: UomProduct['sellBy'];
+  unitOfMeasure?: UomProduct['unitOfMeasure'];
+  qtyStep?: number;
+  minSaleQty?: number;
+  qtyDecimals?: number;
 }
 
 const validationSchema = Yup.object({
@@ -46,11 +72,11 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
   const purchaseOrderHook = usePurchaseOrder();
   const supplierHook = useSupplier();
   const productHook = useProduct();
-  
+
   const [loading, setLoading] = useState(false);
   // Supplier is picked via a server-backed search select (no 1000-row prefetch)
   const [selectedSupplier, setSelectedSupplier] = useState<{id: string; name: string; supplierCode: string} | null>(null);
-  const [products, setProducts] = useState<Array<{id: string; name: string; productCode: string; unitPrice: number; costPrice?: number}>>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [items, setItems] = useState<OrderItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
   const [showProductDropdown, setShowProductDropdown] = useState(false);
@@ -64,6 +90,13 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
     discountPercent: 0,
     taxPercent: 0,
   });
+  const currentUom: UomProduct = {
+    sellBy: currentItem.sellBy,
+    unitOfMeasure: currentItem.unitOfMeasure,
+    qtyStep: currentItem.qtyStep,
+    minSaleQty: currentItem.minSaleQty,
+    qtyDecimals: currentItem.qtyDecimals,
+  };
 
   const formik = useFormik({
     initialValues: {
@@ -101,12 +134,11 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
             quantity: Number(item.quantity) || 0,
             unitPrice: Number(item.unitPrice) || 0,
             discountPercent: Number(item.discountPercent) || 0,
-            taxPercent: Number(item.taxPercent) || 0,
+            taxRate: Number(item.taxPercent) || 0,
           })),
         };
 
        const result = await purchaseOrderHook.createPurchaseOrder(orderData);
-       console.log('Create Purchase Order Result:', result);
        if (result?.success===true) {
         onSuccess();
         handleClose();}
@@ -204,7 +236,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
   const filteredProducts = products.filter(p => {
     if (!productSearch.trim()) return true;
     const q = productSearch.toLowerCase();
-    return p.name.toLowerCase().includes(q) || p.productCode.toLowerCase().includes(q);
+    return matchesNameSearch(p.name, q) || p.productCode.toLowerCase().includes(q);
   });
 
   // Close product dropdown when clicking outside
@@ -226,14 +258,15 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
         productId,
         productName: product.name,
         unitPrice: Number(product.costPrice ?? product.unitPrice ?? 0),
+        sellBy: product.sellBy,
+        unitOfMeasure: product.unitOfMeasure,
+        qtyStep: product.qtyStep != null ? Number(product.qtyStep) : undefined,
+        minSaleQty: product.minSaleQty != null ? Number(product.minSaleQty) : undefined,
+        qtyDecimals: product.qtyDecimals != null ? Number(product.qtyDecimals) : undefined,
       });
       setProductSearch(product.name + '   ' + product.productCode);
       setShowProductDropdown(false);
     }
-  };
-
-  const handleProductChange = (productId: string) => {
-    handleProductSelect(productId);
   };
 
   // Open the quick-create modal, pre-filling the name from the current search
@@ -283,8 +316,9 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
       toast.error('Please select a product');
       return;
     }
-    if (currentItem.quantity <= 0) {
-      toast.error('Quantity must be greater than 0');
+    const qtyError = validateQty(currentItem.quantity, currentUom);
+    if (qtyError) {
+      toast.error(qtyError);
       return;
     }
     if (currentItem.unitPrice < 0) {
@@ -334,7 +368,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-6xl" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex justify-between items-center">
           <h2 className="text-xl font-semibold text-gray-900">Create Purchase Order</h2>
@@ -381,6 +415,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
                 onBlur={formik.handleBlur}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400"
               />
+              <p className="mt-1 text-xs text-gray-500">For a past order, choose its original date.</p>
               {formik.touched.orderDate && formik.errors.orderDate && (
                 <p className="text-red-500 text-sm mt-1">{formik.errors.orderDate}</p>
               )}
@@ -455,7 +490,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
           {/* Add Items */}
           <div className="border-t pt-6">
             <h3 className="text-lg font-semibold mb-4">Order Items</h3>
-            
+
             <div className="bg-gray-50 p-4 rounded-lg mb-4">
               <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
                 <div className="md:col-span-2" ref={productSearchRef}>
@@ -526,23 +561,37 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Quantity</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    {qtyFieldLabel(currentItem.productId ? currentUom : null)}
+                  </label>
                   <input
                     type="number"
-                    min="1"
+                    aria-label={qtyFieldLabel(currentItem.productId ? currentUom : null)}
+                    min={stepOf(currentItem.productId ? currentUom : null)}
+                    step={stepOf(currentItem.productId ? currentUom : null)}
                     value={currentItem.quantity}
-                    onChange={(e) => setCurrentItem({ ...currentItem, quantity: parseInt(e.target.value) || 0 })}
+                    onChange={(e) => setCurrentItem({ ...currentItem, quantity: parseQtyInput(e.target.value) })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400"
                   />
+                  {currentItem.productId && currentItem.sellBy && currentItem.sellBy !== 'UNIT' && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Enter amount in {unitOf(currentUom).toLowerCase()} (up to {decimalsOf(currentUom)} decimals)
+                    </p>
+                  )}
                 </div>
 
                 {!hideFinancials && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Unit Price</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    {currentItem.productId && currentItem.sellBy && currentItem.sellBy !== 'UNIT'
+                      ? `Price per ${unitOf(currentUom).toLowerCase()}`
+                      : 'Unit Price'}
+                  </label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
+                    aria-label={currentItem.productId && currentItem.sellBy && currentItem.sellBy !== 'UNIT' ? `Price per ${unitOf(currentUom).toLowerCase()}` : 'Unit Price'}
                     value={currentItem.unitPrice}
                     onChange={(e) => setCurrentItem({ ...currentItem, unitPrice: parseFloat(e.target.value) || 0 })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400"
@@ -558,6 +607,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
                     min="0"
                     max="100"
                     step="0.01"
+                    aria-label="Discount %"
                     value={currentItem.discountPercent}
                     onChange={(e) => setCurrentItem({ ...currentItem, discountPercent: parseFloat(e.target.value) || 0 })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400"
@@ -573,6 +623,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
                     min="0"
                     max="100"
                     step="0.01"
+                    aria-label="Tax %"
                     value={currentItem.taxPercent}
                     onChange={(e) => setCurrentItem({ ...currentItem, taxPercent: parseFloat(e.target.value) || 0 })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400"
@@ -609,16 +660,23 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
                   <tbody className="bg-white divide-y divide-gray-200">
                     {items.map((item, index) => {
                       const product = products.find(p => p.id === item.productId);
+                      const uom: UomProduct = {
+                        sellBy: item.sellBy ?? product?.sellBy,
+                        unitOfMeasure: item.unitOfMeasure ?? product?.unitOfMeasure,
+                        qtyStep: item.qtyStep ?? product?.qtyStep,
+                        minSaleQty: item.minSaleQty ?? product?.minSaleQty,
+                        qtyDecimals: item.qtyDecimals ?? product?.qtyDecimals,
+                      };
                       return (
                         <tr key={index}>
                           <td className="px-4 py-3 text-sm">{product?.name || item.productName}</td>
-                          <td className="px-4 py-3 text-sm text-right">{item.quantity}</td>
-                          {!hideFinancials && <td className="px-4 py-3 text-sm text-right">Rs. {item.unitPrice}</td>}
+                          <td className="px-4 py-3 text-sm text-right">{formatQty(item.quantity, uom)}</td>
+                          {!hideFinancials && <td className="px-4 py-3 text-sm text-right">{getCurrencyCode()} {formatMoneyAmount(item.unitPrice)}</td>}
                           {!hideFinancials && <td className="px-4 py-3 text-sm text-right">{item.discountPercent}%</td>}
                           {!hideFinancials && <td className="px-4 py-3 text-sm text-right">{item.taxPercent}%</td>}
                           {!hideFinancials && (
                           <td className="px-4 py-3 text-sm text-right font-medium">
-                            Rs. {calculateItemTotal(item).toFixed(2)}
+                            {getCurrencyCode()} {formatMoneyAmount(calculateItemTotal(item))}
                           </td>
                           )}
                           <td className="px-4 py-3 text-right">
@@ -686,7 +744,7 @@ export default function AddPurchaseOrderModal({ isOpen, onClose, onSuccess, init
               {!hideFinancials && (
               <div className="bg-gray-50 p-4 rounded-lg">
                 <div className="text-lg font-semibold">
-                  Total Amount: <span className="text-orange-600">Rs. {calculateOrderTotal().toFixed(2)}</span>
+                  Total Amount: <span className="text-orange-600">{getCurrencyCode()} {formatMoneyAmount(calculateOrderTotal())}</span>
                 </div>
               </div>
               )}

@@ -1,21 +1,30 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable no-constant-binary-expression */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unused-vars */
+import { formatMoneyAmount } from '@/utils/currency';
+import { matchesNameSearch } from '@/utils/nameSearch';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Package, RefreshCw, Plus, Tag, Search, X } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Package, RefreshCw, Plus, Tag, Search, X, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Pagination from '../../components/common/Pagination';
 import LocationSelector from '../../components/common/LocationSelector';
 import { useInventory } from '../../hooks/useInventory';
+import useProduct from '../../hooks/useProduct';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useCanAddStock } from '../../hooks/useCanAddStock';
 import { useProductCategory } from '../../hooks/useProductCategory';
 import { toCategoryOptions, type CategoryOption, normalizeLocationFilter } from '../../utils/productListFilters';
 import ProductTransferModal from '../../components/superadmin/products/ProductTransferModal';
 import ManualStockEntryModal from '../../components/organizationadmin/products/ManualStockEntryModal';
+import VoucherFormatModal, { type VoucherPaperFormat } from '@/components/common/VoucherFormatModal';
+import { printVoucherHtml } from '@/utils/printVoucherHtml';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatCurrency } from '@/utils/currency';
 
 interface DashboardStats {
@@ -63,7 +72,9 @@ export default function StockDashboardPage() {
   const { hasPermission, isAdmin, isSuperAdmin } = usePermissions();
   const branchLocationId = user?.locationId || user?.branchId || '';
   const isBranchScoped = !!branchLocationId && !isAdmin && !isSuperAdmin;
-  const canAddStock = isAdmin || isSuperAdmin || hasPermission('inventory.adjust') || hasPermission('inventory.create');
+  const canAddStock = useCanAddStock(
+    hasPermission('inventory.adjust') || hasPermission('inventory.create'),
+  );
   const canTransferStock = isAdmin || isSuperAdmin || hasPermission('inventory.transfer');
 
   const [stats, setStats] = useState<DashboardStats>({
@@ -80,7 +91,11 @@ export default function StockDashboardPage() {
   const [productsWithStock, setProductsWithStock] = useState<ProductWithStock[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<'in_stock' | 'low_stock' | 'out_of_stock' | 'overstocked' | ''>('');
+  const [searchParams] = useSearchParams();
+  const [selectedStatus, setSelectedStatus] = useState<'in_stock' | 'low_stock' | 'out_of_stock' | 'overstocked' | ''>(() => {
+    const status = searchParams.get('status');
+    return status === 'in_stock' || status === 'low_stock' || status === 'out_of_stock' || status === 'overstocked' ? status : '';
+  });
   const [selectedCategory, setSelectedCategory] = useState('');
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,6 +106,22 @@ export default function StockDashboardPage() {
   const filtersReadyRef = useRef(false);
   const [isProductTransferModalOpen, setIsProductTransferModalOpen] = useState(false);
   const [isManualStockEntryModalOpen, setIsManualStockEntryModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportStartDate, setExportStartDate] = useState('');
+  const [exportEndDate, setExportEndDate] = useState('');
+  const [exportLocationId, setExportLocationId] = useState('');
+  const [exportProductId, setExportProductId] = useState('');
+  const [exportProductSearch, setExportProductSearch] = useState('');
+  const [exportBranchWarehouseOnly, setExportBranchWarehouseOnly] = useState(false);
+  const [exportMovementType, setExportMovementType] = useState('');
+  const [exportProductOptions, setExportProductOptions] = useState<Array<{
+    id: string;
+    name: string;
+    productCode?: string;
+    sku?: string;
+  }>>([]);
+  const [exporting, setExporting] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -102,6 +133,7 @@ export default function StockDashboardPage() {
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const inventoryHook = useInventory();
+  const { getAllProducts } = useProduct();
   const categoryHook = useProductCategory();
   const effectiveLocationId = isBranchScoped
     ? branchLocationId
@@ -129,7 +161,33 @@ export default function StockDashboardPage() {
     [categories],
   );
 
-  // Load dashboard data   all active filters are read from state inside the callback
+  // Global summary cards  not tied to table search/status/category/pagination filters.
+  // Branch users stay scoped to their branch; org admins always get all-location totals.
+  const loadSummaryStats = useCallback(async () => {
+    try {
+      const statsLocationId = isBranchScoped ? branchLocationId : undefined;
+      const response = await inventoryHook.getDashboardStats(statsLocationId);
+      const payload = response?.data as any;
+      const d = payload?.stats ?? payload;
+      if (d) {
+        setStats({
+          totalItems: d.totalItems ?? 0,
+          totalQuantity: d.totalQuantity ?? 0,
+          totalValue: d.totalValue ?? 0,
+          inStockItems: d.inStockItems ?? 0,
+          lowStockItems: d.lowStockItems ?? 0,
+          outOfStockItems: d.outOfStockItems ?? 0,
+          overstockedItems: d.overstockedItems ?? 0,
+          totalShops: d.totalLocations ?? d.totalShops ?? 0,
+          categoryBreakdown: d.categoryBreakdown ?? [],
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load summary stats', err);
+    }
+  }, [inventoryHook, isBranchScoped, branchLocationId]);
+
+  // Load table data  respects active filters + pagination
   const loadDashboardData = useCallback(async (
     opts: { locationId?: string; page?: number; limit?: number; search?: string; status?: string; category?: string } = {}
   ) => {
@@ -142,6 +200,9 @@ export default function StockDashboardPage() {
         search: opts.search || undefined,
         status: (opts.status as any) || undefined,
         category: opts.category || undefined,
+        // Branch views keep the physical branch rows (incl. qty 0) so staff can restock.
+        // Org-wide views still allow central remapping when not exact.
+        ...(isBranchScoped ? { exactLocation: true } : {}),
       });
 
       if (response && response.data) {
@@ -167,7 +228,14 @@ export default function StockDashboardPage() {
           quantity: typeof item.quantity === 'number' ? item.quantity : Number(item.quantity) || 0,
           availableQuantity: typeof item.availableQuantity === 'number' ? item.availableQuantity : Number(item.availableQuantity) || 0,
           unitPrice: Number(item.product?.unitPrice ?? item.product?.costPrice ?? item.averageCost ?? 0),
-          totalValue: Number(item.totalValue ?? Number((item.quantity) * (item.product?.costPrice ?? item.averageCost ?? 0)) ?? 0),
+          // The server computes this from the FIFO layers. The fallback used to
+          // be `quantity * product.costPrice`, which silently repriced old
+          // stock at today's cost whenever the API left the field out   so the
+          // table disagreed with the headline figure above it. Fall back to the
+          // server's own averageCost instead, and to nothing if neither exists.
+          totalValue: Number(
+            item.totalValue ?? (Number(item.quantity || 0) * Number(item.averageCost ?? 0)),
+          ),
           locationId: item.locationId || item.location_id || '',
           location: {
             id: item.location?.id || item.location_id || '',
@@ -178,42 +246,6 @@ export default function StockDashboardPage() {
         }));
 
         setProductsWithStock(mapped);
-
-        // Compute simple stats from inventoryList
-        const totalQuantity = inventoryList.reduce((s: number, it: any) => s + (Number(it.quantity) || 0), 0);
-        const totalValue = inventoryList.reduce((s: number, it: any) => s + (Number(it.totalValue) || 0), 0);
-        const inStockItems = inventoryList.filter((it: any) => (Number(it.quantity) || 0) > 0).length;
-        const outOfStockItems = inventoryList.filter((it: any) => (Number(it.quantity) || 0) === 0).length;
-        const lowStockItems = inventoryList.filter((it: any) => {
-          const min = Number(it.minStockLevel ?? it.product?.minStockLevel ?? 0);
-          const qty = Number(it.quantity) || 0;
-          return qty > 0 && qty <= min;
-        }).length;
-        const overstockedItems = inventoryList.filter((it: any) => {
-          const max = Number(it.maxStockLevel ?? 0);
-          const qty = Number(it.quantity) || 0;
-          return max > 0 && qty > max;
-        }).length;
-
-        // Category breakdown
-        const categoryMap: Record<string, number> = {};
-        inventoryList.forEach((it: any) => {
-          const cname = it.product?.category?.name || 'Uncategorized';
-          categoryMap[cname] = (categoryMap[cname] || 0) + 1;
-        });
-        const categoryBreakdown = Object.keys(categoryMap).map((k) => ({ category: k, count: categoryMap[k] }));
-
-        setStats((prev) => ({
-          ...prev,
-          totalItems: inventoryList.length,
-          totalQuantity,
-          totalValue,
-          inStockItems,
-          lowStockItems,
-          outOfStockItems,
-          overstockedItems,
-          categoryBreakdown,
-        }));
 
         // Pagination
         if (respData.pagination) {
@@ -249,9 +281,200 @@ export default function StockDashboardPage() {
   // Handle refresh
   const handleRefresh = async () => {
     setRefreshing(true);
-    await reload();
+    await Promise.all([reload(), loadSummaryStats()]);
     setRefreshing(false);
     toast.success('Dashboard refreshed');
+  };
+
+  const openExportModal = () => {
+    const today = new Date();
+    const monthAgo = new Date();
+    monthAgo.setDate(today.getDate() - 30);
+    setExportEndDate(today.toISOString().slice(0, 10));
+    setExportStartDate(monthAgo.toISOString().slice(0, 10));
+    setExportLocationId(isBranchScoped ? branchLocationId : '');
+    setExportProductId('');
+    setExportProductSearch('');
+    setExportBranchWarehouseOnly(false);
+    setExportMovementType('');
+    setIsExportModalOpen(true);
+  };
+
+  const resolveExportFilters = () => {
+    if (!exportStartDate || !exportEndDate) {
+      toast.error('Please select start and end dates');
+      return null;
+    }
+    if (exportStartDate > exportEndDate) {
+      toast.error('Start date must be before end date');
+      return null;
+    }
+    const matchedProduct = exportProductSearch.trim()
+      ? exportProductOptions.find(
+          (p) =>
+            p.id === exportProductId ||
+            matchesNameSearch(p.name, exportProductSearch) ||
+            p.productCode?.toLowerCase() === exportProductSearch.trim().toLowerCase() ||
+            p.sku?.toLowerCase() === exportProductSearch.trim().toLowerCase(),
+        )
+      : null;
+    return {
+      startDate: exportStartDate,
+      endDate: exportEndDate,
+      locationId: isBranchScoped
+        ? branchLocationId
+        : (normalizeLocationFilter(exportLocationId) || undefined),
+      productId: exportProductId || matchedProduct?.id || undefined,
+      movementTypes: !exportBranchWarehouseOnly && exportMovementType
+        ? exportMovementType
+        : undefined,
+      transferScope: exportBranchWarehouseOnly ? 'branch_warehouse' : undefined,
+    };
+  };
+
+  useEffect(() => {
+    const q = exportProductSearch.trim();
+    if (!isExportModalOpen || q.length < 2 || exportProductId) {
+      setExportProductOptions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void getAllProducts({ page: 1, limit: 10, search: q })
+        .then((res: any) => {
+          const list = Array.isArray(res?.data)
+            ? res.data
+            : res?.data?.products || res?.products || [];
+          setExportProductOptions(Array.isArray(list) ? list : []);
+        })
+        .catch(() => setExportProductOptions([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [exportProductSearch, exportProductId, getAllProducts, isExportModalOpen]);
+
+  const openPrintBill = () => {
+    if (!resolveExportFilters()) return;
+    // Do not stack the format picker behind the Radix export dialog's focus
+    // trap/inert layer; retain filter state and close the first dialog.
+    setIsExportModalOpen(false);
+    setIsPrintOpen(true);
+  };
+
+  const handlePrintBill = async (format: VoucherPaperFormat) => {
+    const filters = resolveExportFilters();
+    if (!filters) return;
+    const html = await inventoryHook.fetchStockMovementsReceiptHtml(filters, format);
+    if (!html) {
+      toast.error('Could not load stock movement bill for print');
+      return;
+    }
+    if (html.includes('No stock movements found') || html.includes('No movements')) {
+      toast.error('No stock movements found for the selected filters');
+      return;
+    }
+    if (html.includes('line(s) (of ')) {
+      toast('Large result: print includes the newest 500 movements. Use CSV for the full set.');
+    }
+    printVoucherHtml(html, format);
+    toast.success('Stock movement bill ready to print');
+  };
+
+  const handleExportCsv = async () => {
+    const filters = resolveExportFilters();
+    if (!filters) return;
+
+    setExporting(true);
+    try {
+      const response = await inventoryHook.exportStockMovements(filters);
+
+      if (!response || response.success === false) {
+        toast.error(
+          (response as { message?: string } | null)?.message ||
+            'Failed to export stock movements',
+        );
+        return;
+      }
+
+      const payload = response?.data as any;
+      const movements: any[] = Array.isArray(payload?.movements)
+        ? payload.movements
+        : Array.isArray(payload)
+          ? payload
+          : Array.isArray((payload as any)?.data?.movements)
+            ? (payload as any).data.movements
+            : [];
+
+      if (movements.length === 0) {
+        toast.error(
+          'No stock movements found for the selected date range / location. Try widening the dates or choose All Locations.',
+        );
+        return;
+      }
+
+      const headers = [
+        'Date',
+        'Movement Type',
+        'Product Code',
+        'SKU',
+        'Product Name',
+        'Brand',
+        'Category',
+        'Location',
+        'Location Code',
+        'Location Type',
+        'Quantity',
+        'Qty Before',
+        'Qty After',
+        'Unit Cost',
+        'Total Cost',
+        'Reference Type',
+        'Reference Number',
+        'Performed By',
+        'Notes',
+      ];
+
+      const escape = (value: string | number | null | undefined) => {
+        const text = value === null || value === undefined ? '' : String(value);
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+
+      const rows = movements.map((m) => [
+        m.createdAt ? new Date(m.createdAt).toLocaleString() : '',
+        m.movementType ?? '',
+        m.product?.productCode ?? '',
+        m.product?.sku ?? '',
+        m.product?.name ?? '',
+        m.product?.brand ?? '',
+        m.product?.category?.name ?? '',
+        m.location?.name ?? '',
+        m.location?.locationCode ?? '',
+        m.location?.locationType ?? '',
+        m.quantity ?? '',
+        m.quantityBefore ?? '',
+        m.quantityAfter ?? '',
+        m.unitCost ?? '',
+        m.totalCost ?? '',
+        m.referenceType ?? '',
+        m.referenceNumber ?? '',
+        m.performedBy ?? '',
+        m.notes ?? '',
+      ].map(escape).join(','));
+
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `stock-movements-${exportStartDate}_to_${exportEndDate}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${movements.length} stock movements`);
+      setIsExportModalOpen(false);
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to export stock movements');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Pagination handlers
@@ -335,6 +558,7 @@ export default function StockDashboardPage() {
   // Initial load
   useEffect(() => {
     loadCategories();
+    loadSummaryStats();
     loadDashboardData({ locationId: effectiveLocationId || undefined, page: 1, limit: itemsPerPage });
     filtersReadyRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -401,6 +625,15 @@ export default function StockDashboardPage() {
               Transfer Products
             </Button>
           )}
+
+          <Button
+            onClick={openExportModal}
+            variant="outline"
+            className="border-slate-300"
+          >
+            <Download className="w-4 h-4 mr-2" />
+            Export / Print
+          </Button>
 
           <Button
             onClick={handleRefresh}
@@ -603,7 +836,7 @@ export default function StockDashboardPage() {
             Products with Stock ({totalItems})
           </h2>
         </div>
-        
+
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-white/20">
             <thead className="bg-white/30 backdrop-blur-sm">
@@ -683,10 +916,10 @@ export default function StockDashboardPage() {
                       {product.availableQuantity}
                     </td> */}
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      LKR {product.unitPrice.toLocaleString()}
+                      {getCurrencyCode()} {formatMoneyAmount(product.unitPrice)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                      LKR {product.totalValue.toLocaleString()}
+                      {getCurrencyCode()} {formatMoneyAmount(product.totalValue)}
                     </td>
                   </tr>
                 ))
@@ -714,7 +947,7 @@ export default function StockDashboardPage() {
           </div>
         )}
       </Card>
-      
+
       {/* Product Transfer Modal */}
       <ProductTransferModal
         isOpen={isProductTransferModalOpen}
@@ -722,6 +955,7 @@ export default function StockDashboardPage() {
         onSuccess={() => {
           setIsProductTransferModalOpen(false);
           reload();
+          void loadSummaryStats();
         }}
         warehouseOr={true}
       />
@@ -733,8 +967,146 @@ export default function StockDashboardPage() {
         onSuccess={() => {
           setIsManualStockEntryModalOpen(false);
           reload();
+          void loadSummaryStats();
         }}
         lockedLocationId={isBranchScoped ? branchLocationId : undefined}
+      />
+
+      {/* Stock Movements CSV / Print Bill */}
+      <Dialog open={isExportModalOpen} onOpenChange={setIsExportModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Stock Movements</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-600">
+            Download CSV or print a full bill with product details (code, SKU, barcode, brand, qty, cost, location).
+          </p>
+          <div className="space-y-4 mt-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                <input
+                  type="date"
+                  value={exportStartDate}
+                  onChange={(e) => setExportStartDate(e.target.value)}
+                  className="form-control w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                <input
+                  type="date"
+                  value={exportEndDate}
+                  onChange={(e) => setExportEndDate(e.target.value)}
+                  className="form-control w-full"
+                />
+              </div>
+            </div>
+            {!isBranchScoped ? (
+              <LocationSelector
+                value={exportLocationId}
+                onChange={(loc) => setExportLocationId(loc === 'all' ? '' : loc)}
+                label="Branch / Warehouse"
+                showAll={true}
+                placeholder="All Locations"
+              />
+            ) : (
+              <p className="text-xs text-gray-500">Export is limited to this branch.</p>
+            )}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Product (optional)</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  value={exportProductSearch}
+                  onChange={(e) => {
+                    setExportProductSearch(e.target.value);
+                    setExportProductId('');
+                  }}
+                  placeholder="Search product name / SKU / code"
+                  className="form-control w-full"
+                />
+                {exportProductOptions.length > 0 && (
+                  <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-lg border bg-white shadow-xl">
+                    {exportProductOptions.map((product) => (
+                      <button
+                        key={product.id}
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          setExportProductId(product.id);
+                          setExportProductSearch(product.name);
+                          setExportProductOptions([]);
+                        }}
+                        className="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50"
+                      >
+                        <span className="font-medium">{product.name}</span>
+                        <span className="block text-xs text-gray-500">
+                          {product.productCode || product.sku || product.id}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Movement Type</label>
+              <select
+                value={exportMovementType}
+                onChange={(e) => setExportMovementType(e.target.value)}
+                disabled={exportBranchWarehouseOnly}
+                className="form-control w-full disabled:opacity-50"
+              >
+                <option value="">All movement types</option>
+                {[
+                  'PURCHASE', 'SALES', 'TRANSFER_IN', 'TRANSFER_OUT',
+                  'ADJUSTMENT_IN', 'ADJUSTMENT_OUT', 'RETURN_FROM_CUSTOMER',
+                  'RETURN_TO_SUPPLIER', 'DAMAGED', 'EXPIRED', 'STOLEN',
+                  'FOUND', 'USAGE', 'RESERVATION', 'RELEASE', 'WRITE_OFF',
+                ].map((type) => (
+                  <option key={type} value={type}>{type.replace(/_/g, ' ')}</option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={exportBranchWarehouseOnly}
+                onChange={(e) => setExportBranchWarehouseOnly(e.target.checked)}
+                className="rounded border-gray-300"
+              />
+              Only branch ↔ warehouse transfers
+            </label>
+          </div>
+          <DialogFooter className="mt-4 gap-2 flex-wrap">
+            <Button variant="outline" onClick={() => setIsExportModalOpen(false)} disabled={exporting}>
+              Cancel
+            </Button>
+            <Button
+              variant="outline"
+              onClick={openPrintBill}
+              disabled={exporting}
+              className="border-slate-300"
+            >
+              <Printer className="w-4 h-4 mr-2" />
+              Print Bill
+            </Button>
+            <Button onClick={() => void handleExportCsv()} disabled={exporting} className="bg-orange-600 hover:bg-orange-700">
+              <Download className={`w-4 h-4 mr-2 ${exporting ? 'animate-pulse' : ''}`} />
+              {exporting ? 'Exporting…' : 'Download CSV'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <VoucherFormatModal
+        isOpen={isPrintOpen}
+        onClose={() => setIsPrintOpen(false)}
+        title="Print Stock Movement Bill"
+        onConfirm={async (format: VoucherPaperFormat) => {
+          await handlePrintBill(format);
+        }}
       />
     </div>
   );

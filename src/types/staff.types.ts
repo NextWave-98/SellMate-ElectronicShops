@@ -30,6 +30,8 @@ export interface Staff {
   performanceRating: number; // 1-5
   totalSales?: number; // For sales staff
   completedJobSheets?: number; // For technicians
+  /** Job-sheet assignable technician flag from backend staff.is_technician */
+  isTechnician?: boolean;
   createdAt: string;
   updatedAt: string;
 }

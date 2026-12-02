@@ -10,7 +10,6 @@ import {
   CardTitle,
 } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
-import { Badge } from '../../components/ui/badge';
 import { Label } from '../../components/ui/label';
 import { Input } from '../../components/ui/input';
 import {
@@ -42,6 +41,7 @@ import CreateCredentialModal from '../../components/superadmin/communication/Cre
 import EditCredentialModal from '../../components/superadmin/communication/EditCredentialModal';
 import UsageStatsModal from '../../components/superadmin/communication/UsageStatsModal';
 import alert from '../../utils/alert';
+import { confirmDialog } from '@/lib/confirm';
 
 interface CommunicationCredential {
   id: string;
@@ -290,7 +290,7 @@ const CommunicationSettingsPage: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this credential?')) return;
+    if (!await confirmDialog('Are you sure you want to delete this credential?')) return;
     const response = await deleteCredential({
       endpoint: `/communication-credentials/${id}`,
       method: 'DELETE',
@@ -318,7 +318,7 @@ const CommunicationSettingsPage: React.FC = () => {
   };
 
   const handleResetQuota = async (id: string) => {
-    if (!confirm('Are you sure you want to reset the quota for this credential?')) return;
+    if (!await confirmDialog('Are you sure you want to reset the quota for this credential?')) return;
     const response = await resetQuota({
       endpoint: `/communication-credentials/${id}/reset-quota`,
       method: 'POST',
@@ -394,7 +394,6 @@ const CommunicationSettingsPage: React.FC = () => {
     }
   };
 
-  const getChannelIcon = (channel: string) => getChannelConfig(channel).icon;
 
   const getStrategyBadge = (strategy: string) => {
     return strategy === 'PLATFORM_MANAGED' ? (
@@ -534,7 +533,7 @@ const CommunicationSettingsPage: React.FC = () => {
                   role="switch"
                   aria-checked={notifDraft.notificationsEnabled}
                   onClick={() => handleNotifChange('notificationsEnabled', !notifDraft.notificationsEnabled)}
-                  className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${notifDraft.notificationsEnabled ? 'bg-indigo-600' : 'bg-gray-300'}`}
+                  className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-orange/30 focus:ring-offset-2 ${notifDraft.notificationsEnabled ? 'bg-indigo-600' : 'bg-gray-300'}`}
                 >
                   <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${notifDraft.notificationsEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
@@ -611,6 +610,12 @@ const CommunicationSettingsPage: React.FC = () => {
                     <strong>Platform Managed</strong>   use shared platform credentials.&nbsp;
                     <strong>BYOC</strong>   bring your own credentials.
                   </p>
+                  {notifDraft.notificationMode !== 'BYOC' &&
+                    credentials.some((c) => c.strategy === 'BUSINESS_MANAGED' && c.isActive) && (
+                      <p className="text-xs text-amber-700 mt-2">
+                        You already have business-managed credentials. Switch this to BYOC (or re-save those credentials) so the UI matches outbound SMS.
+                      </p>
+                    )}
                 </div>
                 <Select
                   value={notifDraft.notificationMode}
@@ -1066,6 +1071,7 @@ const CommunicationSettingsPage: React.FC = () => {
           onSuccess={() => {
             setIsCreateModalOpen(false);
             loadCredentials();
+            loadNotificationSettings();
           }}
           businessId={businessId!}
         />
@@ -1082,6 +1088,7 @@ const CommunicationSettingsPage: React.FC = () => {
             setIsEditModalOpen(false);
             setSelectedCredential(null);
             loadCredentials();
+            loadNotificationSettings();
           }}
           credential={selectedCredential}
         />

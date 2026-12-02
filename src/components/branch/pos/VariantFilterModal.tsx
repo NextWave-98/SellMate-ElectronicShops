@@ -64,14 +64,11 @@ export default function VariantFilterModal({
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 px-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div className="flex w-full max-w-lg max-h-[85vh] flex-col rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-[#1e3a8a]" />
+            <SlidersHorizontal className="h-4 w-4 text-brand-orange" />
             <h3 className="text-base font-semibold text-gray-900">Filter by Variant</h3>
           </div>
           <button
@@ -92,7 +89,7 @@ export default function VariantFilterModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search variants (e.g. Red, 128GB, XL)…"
-              className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/30"
+              className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
               autoFocus
             />
           </div>
@@ -141,7 +138,7 @@ export default function VariantFilterModal({
                         onClick={() => toggle(group.key, v.value)}
                         className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                           selected
-                            ? 'border-[#1e3a8a] bg-[#1e3a8a] text-white'
+                            ? 'border-brand-orange bg-brand-orange text-white'
                             : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
                         }`}
                       >
@@ -179,7 +176,7 @@ export default function VariantFilterModal({
             <button
               type="button"
               onClick={() => onApply(draft)}
-              className="rounded-lg bg-[#1e3a8a] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1e40af]"
+              className="rounded-lg bg-brand-orange px-4 py-2 text-sm font-semibold text-white hover:bg-brand-orange-dark"
             >
               Apply{selectedCount > 0 ? ` (${selectedCount})` : ''}
             </button>

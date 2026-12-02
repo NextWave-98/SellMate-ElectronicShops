@@ -253,6 +253,8 @@ export const PERMISSIONS = {
   // Inventory management
   INVENTORY_CREATE: 'inventory.create',
   INVENTORY_READ: 'inventory.read',
+  INVENTORY_ADJUST: 'inventory.adjust',
+  INVENTORY_TRANSFER: 'inventory.transfer',
   INVENTORY_UPDATE: 'inventory.update',
   INVENTORY_DELETE: 'inventory.delete',
 

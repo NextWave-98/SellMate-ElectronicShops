@@ -27,9 +27,9 @@ export default function DeleteSupplierModal({ isOpen, onClose, onSuccess, suppli
     setLoading(true);
     try {
       const response = await supplierHook.deleteSupplier(supplier.id);
-      
+
       if (response?.success) {
-       
+
         onSuccess();
         onClose();
       }
@@ -44,7 +44,7 @@ export default function DeleteSupplierModal({ isOpen, onClose, onSuccess, suppli
   if (!isOpen || !supplier) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel w-full max-w-md" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 pt-6 pb-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold text-gray-900">Delete Supplier</h2>
@@ -65,9 +65,9 @@ export default function DeleteSupplierModal({ isOpen, onClose, onSuccess, suppli
               <p className="text-gray-600 mb-4">
                 This action cannot be undone. All data associated with this supplier will be permanently removed.
               </p>
-            
+
             </div>
-            
+
           </div>
             <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
                 <p className="text-sm text-gray-600">Supplier Name:</p>

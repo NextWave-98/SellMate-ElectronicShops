@@ -39,7 +39,7 @@ const CreateTransferModal: React.FC<CreateTransferModalProps> = ({
   onSubmit,
 }) => {
   const { getAllLocations } = useLocation();
-  const { products, getAllProducts } = useProduct();
+  const { getAllProducts } = useProduct();
   const { fetchData } = useFetch();
 
   const [branches, setBranches] = useState<any[]>([]);
@@ -86,7 +86,7 @@ const CreateTransferModal: React.FC<CreateTransferModalProps> = ({
         const inventoryData: any[] = Array.isArray(payload)
           ? payload
           : Array.isArray(payload?.products) ? payload.products : [];
-        
+
         // Map inventory to product inventory format (rows are flat: productId,
         // name, sku, availableQuantity, unitPrice, costPrice, averageCost).
         const mappedInventory: ProductInventory[] = inventoryData
@@ -97,7 +97,10 @@ const CreateTransferModal: React.FC<CreateTransferModalProps> = ({
             sku: inv.sku || inv.productCode || inv.product?.sku || inv.product?.productCode || 'N/A',
             productCode: inv.productCode || inv.sku || inv.product?.productCode || inv.product?.sku || 'N/A',
             availableQuantity: Number(inv.availableQuantity) || 0,
-            unitPrice: Number(inv.unitPrice ?? inv.product?.unitPrice ?? inv.averageCost ?? 0)
+            unitPrice: Number(inv.unitPrice ?? inv.product?.unitPrice ?? 0),
+            // The server's FIFO average cost for the stock at this branch. Kept
+            // separate from unitPrice, which is what the CUSTOMER pays.
+            unitCost: Number(Number(inv.averageCost) > 0 ? inv.averageCost : (inv.costPrice ?? inv.product?.costPrice ?? 0))
           }));
 
         setBranchInventory(mappedInventory);
@@ -156,7 +159,10 @@ const CreateTransferModal: React.FC<CreateTransferModalProps> = ({
       sku: product.sku,
       quantity,
       availableQuantity: product.availableQuantity,
-      unitCost: product.unitPrice
+      // This was `product.unitPrice`   the SELLING price   sent to the API as
+      // the transfer's unit COST. Moving stock between your own branches does
+      // not realise a markup.
+      unitCost: Number((product as any).unitCost ?? 0)
     };
 
     setTransferItems([...transferItems, newItem]);
@@ -245,7 +251,7 @@ const CreateTransferModal: React.FC<CreateTransferModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div
         className="glass-modal-panel max-w-4xl"
         onClick={(e) => e.stopPropagation()}
@@ -385,7 +391,7 @@ const CreateTransferModal: React.FC<CreateTransferModalProps> = ({
               <h3 className="text-lg font-semibold text-gray-800 mb-4">
                 Transfer Items ({totalItems} total units)
               </h3>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-gray-50">
                     <tr>

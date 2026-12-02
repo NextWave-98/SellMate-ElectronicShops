@@ -22,6 +22,7 @@ interface SelectFreeItemsModalProps {
   offerName: string;
   entitlement: number;
   rows: FreePickRow[];
+  stockStatus: 'loading' | 'ready' | 'error';
   onApply: (rows: FreePickRow[]) => void;
 }
 
@@ -31,6 +32,7 @@ export default function SelectFreeItemsModal({
   offerName,
   entitlement,
   rows: initialRows,
+  stockStatus,
   onApply,
 }: SelectFreeItemsModalProps) {
   const [rows, setRows] = useState<FreePickRow[]>(initialRows);
@@ -64,7 +66,7 @@ export default function SelectFreeItemsModal({
     );
   };
 
-  const canApply = selected <= entitlement + 1e-9;
+  const canApply = stockStatus === 'ready' && selected <= entitlement + 1e-9;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -79,11 +81,14 @@ export default function SelectFreeItemsModal({
         <p className="text-sm font-medium">
           Eligible quantity: <span className="text-emerald-700">{entitlement}</span>
         </p>
-        <div className="border rounded-md divide-y max-h-72 overflow-y-auto">
+        {stockStatus === 'loading' && <p role="status" className="py-3 text-sm text-gray-600">Checking available stock…</p>}
+        {stockStatus === 'error' && (
+          <p role="alert" className="py-3 text-sm text-red-700">Could not check stock. Reopen the picker to retry.</p>
+        )}
+        {stockStatus === 'ready' && <div className="border rounded-md divide-y max-h-72 overflow-y-auto">
           {rows.map((row) => {
-            const others = selected - row.quantity;
             const canInc =
-              others + row.quantity < entitlement &&
+              selected < entitlement &&
               row.quantity < Math.floor(Number(row.stock) || 0);
             return (
               <div
@@ -98,6 +103,7 @@ export default function SelectFreeItemsModal({
                   <Button
                     type="button"
                     size="icon"
+                    aria-label={`Decrease free quantity for ${row.name}`}
                     variant="outline"
                     className="h-8 w-8"
                     disabled={row.quantity <= 0}
@@ -111,6 +117,7 @@ export default function SelectFreeItemsModal({
                   <Button
                     type="button"
                     size="icon"
+                    aria-label={`Increase free quantity for ${row.name}`}
                     variant="outline"
                     className="h-8 w-8"
                     disabled={!canInc}
@@ -122,7 +129,7 @@ export default function SelectFreeItemsModal({
               </div>
             );
           })}
-        </div>
+        </div>}
         <p
           className={`text-sm font-medium ${
             selected > entitlement ? 'text-red-600' : 'text-gray-700'

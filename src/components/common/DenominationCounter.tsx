@@ -1,4 +1,6 @@
-import { CASH_DENOMINATIONS } from '@/utils/cashDenominations';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
+import { currentCashDenominations } from '@/utils/cashDenominations';
 
 interface DenominationCounterProps {
   enabled: boolean;
@@ -9,10 +11,10 @@ interface DenominationCounterProps {
 }
 
 export function sumDenominations(counts: Record<string, number>): number {
-  return Object.entries(counts).reduce(
+  return Math.round(Object.entries(counts).reduce(
     (sum, [denom, count]) => sum + Number(denom) * (Number(count) || 0),
     0,
-  );
+  ) * 100) / 100;
 }
 
 export default function DenominationCounter({
@@ -35,9 +37,9 @@ export default function DenominationCounter({
       </label>
       {enabled && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg border border-gray-200 p-3 bg-gray-50">
-          {CASH_DENOMINATIONS.map((denom) => (
+          {currentCashDenominations().map((denom) => (
             <label key={denom} className="flex items-center justify-between gap-2 text-sm">
-              <span className="font-medium text-gray-700">Rs. {denom}</span>
+              <span className="font-medium text-gray-700">{getCurrencyCode()} {formatMoneyAmount(denom)}</span>
               <input
                 type="number"
                 min={0}
@@ -56,7 +58,7 @@ export default function DenominationCounter({
             </label>
           ))}
           <div className="col-span-full text-sm font-semibold text-gray-900 pt-1">
-            Total: Rs. {sumDenominations(counts).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+            Total: {getCurrencyCode()} {formatMoneyAmount(sumDenominations(counts))}
           </div>
         </div>
       )}

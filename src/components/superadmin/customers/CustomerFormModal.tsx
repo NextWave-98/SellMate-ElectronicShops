@@ -1,3 +1,6 @@
+import useIdentityAccess from '../../../hooks/useIdentityAccess';
+import StructuredAddressFields,{type StructuredAddress} from '../../StructuredAddressFields';
+import { isValidPhone } from '../../../utils/phone';
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useState, useEffect } from 'react';
 import {
@@ -16,6 +19,7 @@ interface CustomerFormModalProps {
   onSuccess: () => void;
   customerId?: string;
   initialData?: {
+    addressDetails?:StructuredAddress|null;
     name: string;
     email?: string;
     phone: string;
@@ -41,6 +45,9 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
 }) => {
   const { createCustomer, updateCustomer } = useCustomer();
 
+  const { canManageIdentity } = useIdentityAccess();
+  const [addressDetails,setAddressDetails]=useState<StructuredAddress|null>(null);
+  useEffect(()=>{if(isOpen)setAddressDetails(initialData?.addressDetails||null);},[isOpen,initialData]);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -87,19 +94,19 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
 
     if (!formData.phone.trim()) {
       newErrors.phone = 'Phone number is required';
-    } else if (!/^(?:\+94|0)?[7][0-9]{8}$/.test(formData.phone)) {
-      newErrors.phone = 'Invalid Sri Lankan phone number (e.g., 0771234567)';
+    } else if (!isValidPhone(formData.phone)) {
+      newErrors.phone = 'Enter a valid phone number including country code';
     }
 
     if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
       newErrors.email = 'Invalid email address';
     }
 
-    if (formData.alternatePhone && !/^(?:\+94|0)?[7][0-9]{8}$/.test(formData.alternatePhone)) {
+    if (formData.alternatePhone && !isValidPhone(formData.alternatePhone)) {
       newErrors.alternatePhone = 'Invalid alternate phone number';
     }
 
-    if (formData.nicNumber && !/^(?:\d{9}[VvXx]|\d{12})$/.test(formData.nicNumber)) {
+    if (canManageIdentity && formData.nicNumber && !/^(?:\d{9}[VvXx]|\d{12})$/.test(formData.nicNumber)) {
       newErrors.nicNumber = 'Invalid Sri Lankan NIC number';
     }
 
@@ -120,13 +127,14 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
     try {
       if (mode === 'create') {
         const customerData: CreateCustomerData = {
+          addressDetails,
           name: formData.name.trim(),
           phone: formData.phone.trim(),
           email: formData.email.trim() || null,
           alternatePhone: formData.alternatePhone.trim() || null,
           address: formData.address.trim() || null,
           city: formData.city.trim() || null,
-          nicNumber: formData.nicNumber.trim() || null,
+          ...(canManageIdentity ? { nicNumber: formData.nicNumber.trim() || null } : {}),
           branchId: formData.branchId || null,
           customerType: formData.customerType,
           notes: formData.notes.trim() || null,
@@ -143,13 +151,14 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
         }
       } else if (mode === 'edit' && customerId) {
         const updateData: UpdateCustomerData = {
+          addressDetails,
           name: formData.name.trim(),
           phone: formData.phone.trim(),
           email: formData.email.trim() || null,
           alternatePhone: formData.alternatePhone.trim() || null,
           address: formData.address.trim() || null,
           city: formData.city.trim() || null,
-          nicNumber: formData.nicNumber.trim() || null,
+          ...(canManageIdentity ? { nicNumber: formData.nicNumber.trim() || null } : {}),
           branchId: formData.branchId || null,
           customerType: formData.customerType,
           notes: formData.notes.trim() || null,
@@ -285,6 +294,7 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
                 {errors.nicNumber && <p className="mt-1 text-sm text-red-600">{errors.nicNumber}</p>}
               </div>
 
+              <StructuredAddressFields value={addressDetails} onChange={setAddressDetails}/>
               {/* City */}
               <div>
                 <label className="block text-sm font-medium text-gray-700">City</label>

@@ -7,6 +7,7 @@ export interface ProductItem {
   id: string;
   sku?: string;
   barcode?: string;
+  author?: string | null;
   productCode: string;
   name: string;
   description?: string;
@@ -16,6 +17,9 @@ export interface ProductItem {
     name: string;
     categoryCode: string;
   };
+  brandId?: string | null;
+  deviceModelId?: string | null;
+  repairDetails?: import('../components/repair-calculator/RepairProductFields').RepairDetails | null;
   brand?: string;
   model?: string;
   compatibility?: string;
@@ -48,6 +52,19 @@ export interface ProductItem {
   parentProductId?: string; // Parent product reference
   variantAttributes?: Record<string, any>; // Variant-specific attributes
   variants?: ProductItem[]; // Child variants
+  isService?: boolean;
+  requiresUsedProducts?: boolean;
+  isMadeToOrder?: boolean;
+  isReload?: boolean;
+  trackSerials?: boolean;
+  /** When false, hidden from org public website; still available in POS. */
+  showOnWebsite?: boolean;
+  featuredOnWebsite?: boolean;
+  sellBy?: 'UNIT' | 'WEIGHT' | 'VOLUME' | 'LENGTH';
+  unitOfMeasure?: 'PCS' | 'KG' | 'G' | 'L' | 'ML' | 'M' | 'CM';
+  qtyStep?: number;
+  minSaleQty?: number;
+  qtyDecimals?: number;
   discountInfo?: {
     discountId: string;
     discountName: string;
@@ -61,6 +78,7 @@ export interface ProductItem {
   } | null;
   inventorySummary?: {
     totalQuantity: number;
+    totalInventory?: number;
     totalAvailable: number;
     locations: {
       locationId: string;
@@ -80,6 +98,7 @@ interface Product {
   id: string;
   sku?: string;
   barcode?: string;
+  author?: string | null;
   productCode: string;
   name: string;
   description?: string;
@@ -88,6 +107,9 @@ interface Product {
     id: string;
     name: string;
   };
+  brandId?: string | null;
+  deviceModelId?: string | null;
+  repairDetails?: import('../components/repair-calculator/RepairProductFields').RepairDetails | null;
   brand?: string;
   model?: string;
   compatibility?: string;
@@ -128,11 +150,19 @@ interface ProductFilters {
   search?: string;
   categoryId?: string;
   branchId?: string;
+  brandId?: string | null;
+  deviceModelId?: string | null;
+  repairDetails?: import('../components/repair-calculator/RepairProductFields').RepairDetails | null;
   brand?: string;
+  author?: string;
   qualityGrade?: string;
   isActive?: boolean;
   isDiscontinued?: boolean;
   lowStock?: boolean;
+  /** 'true'/'false'  parents with variants vs leaf/simple/variant SKUs */
+  hasVariants?: boolean | string;
+  /** 'true' excludes child variant SKUs (parentProductId IS NULL) */
+  parentOnly?: boolean | string;
   sortBy?: 'name' | 'productCode' | 'unitPrice' | 'createdAt';
   sortOrder?: 'asc' | 'desc';
 }
@@ -147,18 +177,23 @@ interface ProductStats {
 }
 
 interface CreateProductData {
+  initialStock?: { locationId: string; quantity: number };
   sku?: string;
   barcode?: string;
+  author?: string | null;
   name: string;
   description?: string;
   categoryId?: string; // Now optional
+  brandId?: string | null;
+  deviceModelId?: string | null;
+  repairDetails?: import('../components/repair-calculator/RepairProductFields').RepairDetails | null;
   brand?: string;
   model?: string;
   compatibility?: string;
   specifications?: Record<string, unknown>;
   unitPrice: number;
   costPrice?: number; // Now optional
-  wholesalePrice?: number;
+  wholesalePrice?: number | null;
   profitMargin?: number;
   taxRate?: number;
   minStockLevel?: number;
@@ -183,7 +218,14 @@ interface CreateProductData {
   parentProductId?: string;
   variantAttributes?: Record<string, any>;
   isService?: boolean;
+  requiresUsedProducts?: boolean;
+  isMadeToOrder?: boolean;
   isReload?: boolean;
+  /** one serial / IMEI per unit (laptops, phones) */
+  trackSerials?: boolean;
+  /** Default true  hide from org website without deactivating POS stock. */
+  showOnWebsite?: boolean;
+  featuredOnWebsite?: boolean;
   // Unit of measure. Omitted, the product stays piece-priced.
   sellBy?: 'UNIT' | 'WEIGHT' | 'VOLUME' | 'LENGTH';
   unitOfMeasure?: 'PCS' | 'KG' | 'G' | 'L' | 'ML' | 'M' | 'CM';
@@ -230,7 +272,7 @@ export const useProduct = () => {
 
   // Get product by ID
   const getProductById = useCallback(async (id: string) => {
-    return await fetchData({
+    return await fetchData<ProductItem>({
       endpoint: `/products/${id}`,
       method: 'GET',  silent:true
     });
@@ -308,12 +350,13 @@ export const useProduct = () => {
     });
   }, [fetchData, businessId]);
 
-  // Bulk transfer products
+  // Bulk transfer products (or transferAll available stock from a location)
   const bulkTransferProducts = useCallback(async (transferData: {
     fromLocationId: string;
     toLocationId: string;
     notes?: string;
-    products: {
+    transferAll?: boolean;
+    products?: {
       productId: string;
       quantity: number;
     }[];
@@ -322,7 +365,9 @@ export const useProduct = () => {
       endpoint: '/products/bulk-transfer',
       method: 'POST',
       data: { ...transferData, businessId },
-      successMessage: 'Products transferred successfully',
+      successMessage: transferData.transferAll
+        ? 'All available stock transferred successfully'
+        : 'Products transferred successfully',
     });
   }, [fetchData, businessId]);
 
@@ -346,7 +391,7 @@ export const useProduct = () => {
 
     // Only add referenceType if backend supports it
     // Remove this field since it's causing validation errors
-    
+
     return await fetchData({
       endpoint: '/products/adjust-stock',
       method: 'POST',
@@ -356,15 +401,13 @@ export const useProduct = () => {
   }, [fetchData, businessId]);
 
   // Bulk upload products
-  const bulkUploadProducts = useCallback(async (file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
+  const bulkUploadProducts = useCallback(async (file: File, options?: { locationId?: string }) => {
     return await fetchData({
       endpoint: '/products/bulk-upload',
       method: 'POST',
       file: file,
-      successMessage: 'Products uploaded successfully',
+      data: options?.locationId ? { locationId: options.locationId } : undefined,
+      silent: true,
     });
   }, [fetchData]);
 
@@ -458,6 +501,7 @@ export const useProduct = () => {
       showBrand?: boolean;
       showWooCommerceId?: boolean;
       labelSpacing?: number;
+      columnGap?: number;
     },
     filename = 'barcode-labels.pdf'
   ): Promise<boolean> => {
@@ -510,6 +554,7 @@ export const useProduct = () => {
       showBrand?: boolean;
       showWooCommerceId?: boolean;
       labelSpacing?: number;
+      columnGap?: number;
     }
   ): Promise<boolean> => {
     const token = (await import('../utils/tokenStorage')).getAccessToken();
@@ -572,7 +617,7 @@ export const useProduct = () => {
     stats: data?.data as ProductStats | undefined,
     loading,
     error,
-    
+
     // Methods
     getAllProducts,
     getProductById,

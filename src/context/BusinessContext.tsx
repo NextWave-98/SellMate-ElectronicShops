@@ -1,3 +1,5 @@
+import { LEGACY_REGION, resolveRegionalSettings, type RegionalSettings } from '../utils/regional';
+import RegionalRuntimeBoundary from '../components/RegionalRuntimeBoundary';
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import useFetch from '../hooks/useFetch';
@@ -21,6 +23,7 @@ const INDUSTRY_TYPES: IndustryType[] = [
 ];
 
 interface BusinessContextValue {
+  regionalSettings: RegionalSettings;
   industryType: IndustryType;
   isElectronics: boolean;
   isClothing: boolean;
@@ -32,6 +35,7 @@ interface BusinessContextValue {
 }
 
 const BusinessContext = createContext<BusinessContextValue>({
+  regionalSettings: LEGACY_REGION,
   industryType: 'GENERAL',
   isElectronics: false,
   isClothing: false,
@@ -89,8 +93,15 @@ export const BusinessProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [isAuthenticated, user?.businessId, user?.role?.name, userIndustryType]);
 
+  const regionalSettings = useMemo(() => {
+    const region = user?.business as Partial<RegionalSettings> | undefined;
+    const location = user?.location as { timezone?: string } | undefined;
+    return resolveRegionalSettings({ ...region, timezone: location?.timezone || region?.timezone });
+  }, [user?.business, user?.location]);
+
   const value = useMemo(
     () => ({
+      regionalSettings,
       industryType,
       isElectronics: industryType === 'ELECTRONICS',
       isClothing: industryType === 'CLOTHING',
@@ -100,14 +111,16 @@ export const BusinessProvider = ({ children }: { children: ReactNode }) => {
       isGarage: industryType === 'GARAGE',
       refetchBusiness,
     }),
-    [industryType, refetchBusiness]
+    [regionalSettings, industryType, refetchBusiness]
   );
 
   return (
     <BusinessContext.Provider value={value}>
-      {children}
+      <RegionalRuntimeBoundary region={regionalSettings} businessId={user?.businessId || undefined}>{children}</RegionalRuntimeBoundary>
     </BusinessContext.Provider>
   );
 };
 
 export const useBusinessContext = () => useContext(BusinessContext);
+
+export const useRegionalSettings = () => useBusinessContext().regionalSettings;

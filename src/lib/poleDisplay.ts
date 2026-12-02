@@ -1,3 +1,4 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /**
  * Counter-top customer display (pole display) over the Web Serial API.
  *
@@ -300,7 +301,7 @@ function center(text: string): string {
 }
 
 function money(n: number): string {
-  return `Rs ${Number(n ?? 0).toFixed(2)}`;
+  return `${getCurrencyCode()} ${Number(n ?? 0).toFixed(2)}`;
 }
 
 function writeBytes(bytes: Uint8Array): Promise<void> {

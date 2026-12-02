@@ -1,3 +1,7 @@
+import useIdentityAccess from '../../../hooks/useIdentityAccess';
+import StructuredAddressFields,{type StructuredAddress} from '../../StructuredAddressFields';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import IdentityDocumentFields, { type IdentityDocument } from '../../IdentityDocumentFields';
 import { useState, useEffect } from 'react';
 import { useFormik } from 'formik';
 import {
@@ -8,11 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import * as Yup from 'yup';
-import { formatSriLankaPhone, isValidSriLankaPhone, toLocalSriLankaPhone } from '../../../utils/phone';
+import { isValidSriLankaPhone, toLocalSriLankaPhone } from '../../../utils/phone';
 import useFetch from '../../../hooks/useFetch';
 import type { Customer } from '../../../types/customer.types';
 
 interface UpdateCustomerPayload {
+  addressDetails?:StructuredAddress|null;
+  identityDocument?: IdentityDocument | null;
   name?: string;
   email?: string | null;
   phone?: string;
@@ -24,6 +30,8 @@ interface UpdateCustomerPayload {
   customerType?: 'WALK_IN' | 'REGULAR' | 'VIP';
   notes?: string | null;
   isActive?: boolean;
+  /** Per-customer advance outstanding cap (null = use org default). */
+  advanceLimit?: number | null;
 }
 
 interface Branch {
@@ -33,6 +41,9 @@ interface Branch {
 }
 
 interface CustomerDetails {
+  phoneDetails?:import('../../../utils/phone').PhoneInputDetails;
+  addressDetails?:StructuredAddress|null;
+  identityDocument?: IdentityDocument | null;
   id: string;
   customerId: string;
   name: string;
@@ -47,6 +58,7 @@ interface CustomerDetails {
   isActive: boolean;
   branchId?: string | null;
   locationId?: string | null;
+  advanceLimit?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -67,11 +79,11 @@ const validationSchema = Yup.object({
     .email('Invalid email format')
     .optional(),
   phone: Yup.string()
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value))
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value))
     .optional(),
   alternatePhone: Yup.string()
     .transform((value) => (value?.trim() ? value.trim() : undefined))
-    .test('phone', 'Format: +94 XX XXX XXXX or 0XXXXXXXXX', (value) => !value || isValidSriLankaPhone(value))
+    .test('phone', 'Enter a valid number; use +country code for international contacts', (value) => !value || isValidSriLankaPhone(value))
     .optional(),
   nicNumber: Yup.string()
     .transform((value) => (value?.trim() ? value.trim() : undefined))
@@ -83,6 +95,10 @@ const validationSchema = Yup.object({
 });
 
 export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer }: EditCustomerModalProps) {
+  const { canManageIdentity } = useIdentityAccess();
+  const [addressDetails,setAddressDetails]=useState<StructuredAddress|null>(null);
+  const [identityDocument, setIdentityDocument] = useState<IdentityDocument | null>(null);
+  useEffect(() => { if (!isOpen) setIdentityDocument(null); }, [isOpen]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -104,6 +120,7 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
       customerType: 'WALK_IN' as 'WALK_IN' | 'REGULAR' | 'VIP',
       notes: '',
       isActive: true,
+      advanceLimit: '',
     },
     validationSchema,
     onSubmit: async (values) => {
@@ -117,7 +134,10 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
         };
 
         // Only include changed fields
-        const payload: UpdateCustomerPayload = {};
+        const payload: UpdateCustomerPayload = {
+          addressDetails,
+          ...(canManageIdentity ? { identityDocument } : {}),
+        };
 
         if (values.name.trim() !== (customerDetails.name || '').trim()) {
           payload.name = values.name.trim();
@@ -127,7 +147,7 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
         }
         if (toLocalSriLankaPhone(values.phone) !== toLocalSriLankaPhone(customerDetails.phone)) {
           payload.phone = values.phone
-            ? toLocalSriLankaPhone(formatSriLankaPhone(values.phone))
+            ? values.phone.trim()
             : values.phone.trim();
         }
         if (
@@ -135,7 +155,7 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
           toLocalSriLankaPhone(customerDetails.alternatePhone)
         ) {
           payload.alternatePhone = values.alternatePhone?.trim()
-            ? toLocalSriLankaPhone(formatSriLankaPhone(values.alternatePhone))
+            ? values.alternatePhone.trim()
             : null;
         }
         if (normalizeEmpty(values.address) !== normalizeEmpty(customerDetails.address)) {
@@ -144,7 +164,7 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
         if (normalizeEmpty(values.city) !== normalizeEmpty(customerDetails.city)) {
           payload.city = normalizeEmpty(values.city);
         }
-        if (normalizeEmpty(values.nicNumber) !== normalizeEmpty(customerDetails.nicNumber)) {
+        if (canManageIdentity && normalizeEmpty(values.nicNumber) !== normalizeEmpty(customerDetails.nicNumber)) {
           payload.nicNumber = normalizeEmpty(values.nicNumber);
         }
         if (values.branchId !== (customerDetails.branchId || customerDetails.locationId || '')) {
@@ -158,6 +178,20 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
         }
         if (values.isActive !== customerDetails.isActive) {
           payload.isActive = values.isActive;
+        }
+        const nextAdvance = values.advanceLimit.trim()
+          ? parseFloat(values.advanceLimit)
+          : null;
+        const prevAdvance =
+          customerDetails.advanceLimit != null
+            ? Number(customerDetails.advanceLimit)
+            : null;
+        if (
+          (nextAdvance == null && prevAdvance != null) ||
+          (nextAdvance != null &&
+            (prevAdvance == null || Math.abs(nextAdvance - prevAdvance) > 0.001))
+        ) {
+          payload.advanceLimit = nextAdvance;
         }
 
         await onSubmit(customer.id, payload);
@@ -194,21 +228,25 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
       if (response?.data) {
         const details = response.data;
         setCustomerDetails(details);
+        setIdentityDocument(details.identityDocument || null);
+        setAddressDetails(details.addressDetails||null);
 
         // Populate form with existing data
         formik.resetForm({
           values: {
             name: details.name || '',
             email: details.email || '',
-            phone: details.phone || '',
-            alternatePhone: details.alternatePhone || '',
+            phone: details.phoneDetails?.phone?.original || details.phone || '',
+            alternatePhone: details.phoneDetails?.alternatePhone?.original || details.alternatePhone || '',
             address: details.address || '',
             city: details.city || '',
-            nicNumber: details.nicNumber || '',
+            nicNumber: canManageIdentity ? details.nicNumber || '' : '',
             branchId: details.branchId || details.locationId || '',
             customerType: details.customerType || 'WALK_IN',
             notes: details.notes || '',
             isActive: details.isActive ?? true,
+            advanceLimit:
+              details.advanceLimit != null ? String(details.advanceLimit) : '',
           },
         });
       }
@@ -333,12 +371,14 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
                   )}
                 </div>
 
-                {/* NIC Number */}
+                <IdentityDocumentFields value={identityDocument} onChange={setIdentityDocument} />
+              {/* NIC Number */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">NIC Number</label>
                   <input
                     type="text"
-                    name="nicNumber"
+                    disabled={!canManageIdentity}
+                  name="nicNumber"
                     value={formik.values.nicNumber}
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
@@ -352,6 +392,28 @@ export default function EditCustomerModal({ isOpen, onClose, onSubmit, customer 
                   )}
                 </div>
 
+                {/* Advance limit override */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Advance limit {getCurrencyCode()}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    name="advanceLimit"
+                    value={formik.values.advanceLimit}
+                    onChange={formik.handleChange}
+                    onBlur={formik.handleBlur}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                    placeholder="Blank = org default"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Overrides the organization max advance balance for this customer.
+                  </p>
+                </div>
+
+                <StructuredAddressFields value={addressDetails} onChange={setAddressDetails}/>
                 {/* City */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">City</label>

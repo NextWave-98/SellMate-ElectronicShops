@@ -9,6 +9,7 @@ export const BUSINESS_LINKS = [
   { id: 'sales', label: 'Sales', admin: 'sales/monitor', branch: 'sales', icon: BarChart3, module: 'sales', section: 'sales' },
   { id: 'orders', label: 'Orders', admin: 'orders/monitor', branch: 'orders', icon: ClipboardList, module: 'sales', section: 'sales' },
   { id: 'pending-orders', label: 'Pending Orders', admin: 'pending-orders', branch: 'pending-orders', icon: Clock, module: 'sales', section: 'sales' },
+  { id: 'pending-cancel-approvals', label: 'Cancel Approvals', admin: 'pending-cancel-approvals', branch: 'pending-cancel-approvals', icon: ClipboardList, module: 'sales', section: 'sales' },
   { id: 'pre-order-pos', label: 'Pre-order POS', admin: 'pre-order-pos', branch: 'pre-order-pos', icon: ShoppingCart, permission: PERMISSIONS.SALES_CREATE, section: 'sales' },
   { id: 'advance-payments', label: 'Advance Payments', admin: 'advance-payments', branch: 'advance-payments', icon: CreditCard, module: 'sales', section: 'sales' },
   { id: 'returns', label: 'Returns & Exchanges', admin: 'returns', branch: 'returns', icon: Undo2, module: 'productreturns', section: 'sales' },

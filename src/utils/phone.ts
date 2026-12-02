@@ -1,20 +1,45 @@
+import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/max';
+import { getClientRegion } from './regionalRuntime';
+
 // Utilities for handling Sri Lankan phone numbers
 // Behavior:
 // - Accept input in formats: `+94xxxxxxxxx`, `+94 xx xxx xxxx`, `0xxxxxxxxx`, `07xxxxxxxx` or `9-digit local` (e.g., 771234567)
 // - `formatSriLankaPhone` normalizes the number to `+94 XX XXX XXXX` (spaces added for readability)
 // - `isValidSriLankaPhone` returns true for acceptable input (including `0` prefixed 10-digit)
 
+export const normalizePhone = (phone?: string | null, country: CountryCode = getClientRegion().countryCode as CountryCode): string | null => {
+  if (!phone || /[a-z]/i.test(phone)) return null;
+  let value = phone.trim().replace(/[\s().-]/g, '');
+  if (value.startsWith('00')) value = '+' + value.slice(2);
+  if (country === 'LK' && /^94\d{9}$/.test(value)) value = '+' + value;
+  try {
+    const parsed = parsePhoneNumberFromString(value, { defaultCountry: country, extract: false });
+    if(parsed?.isValid()&&!parsed.ext)return parsed.number;
+    if(/^[1-9]\d{7,14}$/.test(value)){
+      const international=parsePhoneNumberFromString('+'+value,{extract:false});
+      if(international?.isValid()&&!international.ext)return international.number;
+    }
+    return null;
+  } catch { return null; }
+};
+export const isValidPhone = (phone?: string | null, country: CountryCode = getClientRegion().countryCode as CountryCode) => !!parsePhoneContact(phone, country);
+export type PhoneInputDetails=Record<string,{original:string;number:string;country:string;extension?:string}|null>;
+export const parsePhoneContact=(raw?:string|null,country:CountryCode=getClientRegion().countryCode as CountryCode)=>{
+  const original=raw?.trim()||'';if(original.length>80)return null;
+  const match=/^(.*?)(?:\s*(?:ext\.?|x|#)\s*(\d{1,10}))?$/i.exec(original);if(!match)return null;
+  const number=normalizePhone(match[1].trim(),country);return number?{original,number,extension:match[2]}:null;
+};
+
 export const isValidSriLankaPhone = (phone?: string | null): boolean => {
-  if (!phone) return false;
-  const cleaned = phone.replace(/\s+/g, '').replace(/[^+\d]/g, '');
-  if (/^\+94[1-9]\d{8}$/.test(cleaned)) return true; // +94XXXXXXXXX (first digit not 0)
-  if (/^0[1-9]\d{8}$/.test(cleaned)) return true; // 0XXXXXXXXX (10 digits, first after 0 not 0)
-  if (/^[1-9]\d{8}$/.test(cleaned)) return true; // XXXXXXXXX (9 digits, first not 0)
-  return false;
+  return !!parsePhoneContact(phone);
+
 };
 
 export const formatSriLankaPhone = (phone?: string | null): string => {
   if (!phone) return '';
+  const contact=parsePhoneContact(phone);if(contact?.extension)return `${contact.number} ext ${contact.extension}`;
+  const international = normalizePhone(phone);
+  if (international && !international.startsWith('+94')) return parsePhoneNumberFromString(international)!.formatInternational();
   // Remove spaces and non-digit except +
   const cleaned = phone.replace(/\s+/g, '').replace(/[^+\d]/g, '');
   let normalized = cleaned;
@@ -50,33 +75,12 @@ export const formatSriLankaPhone = (phone?: string | null): string => {
 // Convert international +94 or 94 or +94-format to local 0-prefixed format (e.g., +94771234567 -> 0771234567)
 export const toLocalSriLankaPhone = (phone?: string | null): string => {
   if (!phone) return '';
+  const contact=parsePhoneContact(phone);if(contact?.extension)return `${contact.number} ext ${contact.extension}`;
 
-  // strip spaces and non-digit except +
-  const cleaned = phone.replace(/\s+/g, '').replace(/[^+\d]/g, '');
+  const canonical = normalizePhone(phone);
+  if (!canonical) return phone.trim();
+  return canonical.startsWith('+94') ? '0' + canonical.slice(3) : canonical;
 
-  if (cleaned.startsWith('+94')) {
-    // remove +94 -> produce 9 digits and add leading 0 -> 10 digits
-    const national = cleaned.slice(3);
-    return national.length === 9 ? `0${national}` : phone.trim();
-  }
-
-  if (cleaned.startsWith('94')) {
-    const national = cleaned.slice(2);
-    return national.length === 9 ? `0${national}` : phone.trim();
-  }
-
-  // Already local 0-prefixed
-  if (/^0\d{9}$/.test(cleaned)) {
-    return cleaned;
-  }
-
-  // If 9 digit without leading 0
-  if (/^\d{9}$/.test(cleaned)) {
-    return `0${cleaned}`;
-  }
-
-  // Unrecognized; return the original trimmed string
-  return phone.trim();
 };
 
 export default {

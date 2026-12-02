@@ -1,3 +1,4 @@
+import BrandModelFields from '../../common/BrandModelFields';
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useState, useEffect, useCallback } from 'react';
 import { X, Layers } from 'lucide-react';
@@ -8,6 +9,7 @@ import { useProduct } from '../../../hooks/useProduct';
 import { useProductCategory } from '../../../hooks/useProductCategory';
 import { useProductVariantType } from '../../../hooks/useProductVariantType';
 import type { ProductVariantType } from '../../../hooks/useProductVariantType';
+import { useCanViewProductCost } from '../../../hooks/useCanViewProductCost';
 
 interface AddStockModalProps {
   isOpen: boolean;
@@ -18,7 +20,6 @@ interface AddStockModalProps {
 interface Category {
   id: string;
   name: string;
-  categoryCode: string;
 }
 
 const validationSchema = Yup.object({
@@ -54,6 +55,7 @@ const validationSchema = Yup.object({
 });
 
 export default function AddStockModal({ isOpen, onClose, onSuccess }: AddStockModalProps) {
+  const canViewProductCost = useCanViewProductCost();
   const productHook = useProduct();
   const categoryHook = useProductCategory();
   const variantTypeHook = useProductVariantType();
@@ -182,7 +184,7 @@ export default function AddStockModal({ isOpen, onClose, onSuccess }: AddStockMo
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 shrink-0 bg-transparent px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold text-gray-900">Add Product</h2>
@@ -271,37 +273,7 @@ export default function AddStockModal({ isOpen, onClose, onSuccess }: AddStockMo
                   <p className="mt-1 text-xs text-gray-500">Separate multiple tags with commas</p>
                 </div>
 
-                {/* Brand and Model */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Brand <span className="text-gray-400 text-xs">(Optional)</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="brand"
-                      value={formik.values.brand}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-                      placeholder="e.g. moose , mas"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Model <span className="text-gray-400 text-xs">(Optional)</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="model"
-                      value={formik.values.model}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-                      placeholder="Model number"
-                    />
-                  </div>
-                </div>
+                <BrandModelFields brand={formik.values.brand ?? ''} model={formik.values.model ?? ''} onChange={(b, m) => { void formik.setFieldValue('brand', b); void formik.setFieldValue('model', m); }} />
 
                 {/* SKU and Barcode */}
                 <div className="grid grid-cols-2 gap-4">
@@ -351,24 +323,26 @@ export default function AddStockModal({ isOpen, onClose, onSuccess }: AddStockMo
                       <p className="mt-1 text-sm text-red-600">{formik.errors.unitPrice}</p>
                     )}
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Cost Price <span className="text-gray-400 text-xs">(Optional)</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      name="costPrice"
-                      value={formik.values.costPrice}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-                      placeholder="0.00"
-                    />
-                    {formik.touched.costPrice && formik.errors.costPrice && (
-                      <p className="mt-1 text-sm text-red-600">{formik.errors.costPrice}</p>
-                    )}
-                  </div>
+                  {canViewProductCost && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Cost Price <span className="text-gray-400 text-xs">(Optional)</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        name="costPrice"
+                        value={formik.values.costPrice}
+                        onChange={formik.handleChange}
+                        onBlur={formik.handleBlur}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                        placeholder="0.00"
+                      />
+                      {formik.touched.costPrice && formik.errors.costPrice && (
+                        <p className="mt-1 text-sm text-red-600">{formik.errors.costPrice}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Product Variants Section */}

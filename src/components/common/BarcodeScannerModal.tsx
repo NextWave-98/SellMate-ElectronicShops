@@ -1,3 +1,4 @@
+import { isComposingOrUnicodeKey } from '../../utils/barcodeKeyboard';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * BarcodeScannerModal
@@ -118,6 +119,11 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     if (!open || mode !== 'keyboard') return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isComposingOrUnicodeKey(e)) {
+        hidBuffer.current = '';
+        hidLastTime.current = 0;
+        return;
+      }
       // Ignore if focus is inside the manual text input (let the input handle it)
       if (document.activeElement === inputRef.current) return;
 
@@ -331,7 +337,7 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                     onChange={(e) => setManualInput(e.target.value)}
                     placeholder="Barcode / SKU / Product code…"
                     autoComplete="off"
-                    className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/30 focus:border-transparent"
                   />
                   <Button
                     type="submit"

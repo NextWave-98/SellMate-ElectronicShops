@@ -1,5 +1,7 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from 'react';
+import { useState,useEffect } from 'react';
+import StructuredAddressFields,{type StructuredAddress} from '../../StructuredAddressFields';
 import { X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import useSupplier from '../../../hooks/useSupplier';
@@ -91,6 +93,8 @@ const validationSchema = Yup.object({
 
 export default function AddSupplierModal({ isOpen, onClose, onSuccess }: AddSupplierModalProps) {
   const supplierHook = useSupplier();
+  const [addressDetails,setAddressDetails]=useState<StructuredAddress|null>(null);
+  useEffect(()=>{if(!isOpen)setAddressDetails(null);},[isOpen]);
   const [loading, setLoading] = useState(false);
 
   const formik = useFormik({
@@ -130,6 +134,7 @@ export default function AddSupplierModal({ isOpen, onClose, onSuccess }: AddSupp
       setLoading(true);
       try {
         const submitData = {
+          addressDetails,
           ...values,
           creditLimit: values.creditLimit ? parseFloat(values.creditLimit) : undefined,
           creditDays: parseInt(values.creditDays) || 30,
@@ -138,9 +143,9 @@ export default function AddSupplierModal({ isOpen, onClose, onSuccess }: AddSupp
         };
 
         const response = await supplierHook.createSupplier(submitData as any);
-        
+
         if (response?.success) {
-       
+
           onSuccess();
           onClose();
           formik.resetForm();
@@ -157,7 +162,7 @@ export default function AddSupplierModal({ isOpen, onClose, onSuccess }: AddSupp
   if (!isOpen) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-4xl" onClick={(e) => e.stopPropagation()}>
         <div className="glass-modal-header flex items-center justify-between">
           <h2 className="text-xl font-semibold text-gray-900">Add New Supplier</h2>
@@ -169,6 +174,7 @@ export default function AddSupplierModal({ isOpen, onClose, onSuccess }: AddSupp
         <form onSubmit={formik.handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="glass-modal-scroll px-6 py-6">
           {/* Basic Information */}
+          <StructuredAddressFields value={addressDetails} onChange={setAddressDetails}/>
           <div className="mb-6">
             <h3 className="text-lg font-medium text-gray-900 mb-4">Basic Information</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -480,14 +486,14 @@ export default function AddSupplierModal({ isOpen, onClose, onSuccess }: AddSupp
                 {formik.errors.creditDays && formik.touched.creditDays && <p className="mt-1 text-sm text-red-500">{formik.errors.creditDays}</p>}
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Credit Limit (LKR)</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Credit Limit ({getCurrencyCode()})</label>
                 <input
                   type="number"
                   name="creditLimit"
                   value={formik.values.creditLimit}
                   onChange={formik.handleChange}
                   onBlur={formik.handleBlur}
-                  placeholder=" Enter credit limit in LKR"
+                  placeholder={` Enter credit limit in ${getCurrencyCode()}`}
                   className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent ${
                     formik.errors.creditLimit && formik.touched.creditLimit ? 'border-red-500' : 'border-gray-300'
                   }`}

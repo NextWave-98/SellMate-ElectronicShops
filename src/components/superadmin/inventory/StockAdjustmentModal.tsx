@@ -1,3 +1,5 @@
+import { getCurrencyCode } from '@/utils/regionalRuntime';
+import { formatMoneyAmount } from '@/utils/currency';
 import { useState } from 'react';
 import { TrendingUp, TrendingDown, RefreshCw, PackageX, RotateCcw } from 'lucide-react';
 import {
@@ -8,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import type { InventoryItem } from '../../../hooks/useInventory';
+import toast from 'react-hot-toast';
 
 interface StockAdjustmentModalProps {
   isOpen: boolean;
@@ -41,8 +44,13 @@ export default function StockAdjustmentModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (quantity <= 0) {
-      alert(isReload ? 'Please enter a valid amount' : 'Please enter a valid quantity');
+    if (movementType === 'ADJUSTMENT') {
+      if (quantity < 0) {
+        toast.error(isReload ? 'Balance cannot be negative' : 'Stock count cannot be negative');
+        return;
+      }
+    } else if (quantity <= 0) {
+      toast.error(isReload ? 'Please enter a valid amount' : 'Please enter a valid quantity');
       return;
     }
 
@@ -69,9 +77,21 @@ export default function StockAdjustmentModal({
   };
 
   const currentStock = item.quantity;
-  const newStock = movementType === 'IN' || movementType === 'RETURN' 
-    ? currentStock + quantity 
-    : currentStock - quantity;
+  const isAbsoluteAdjustment = movementType === 'ADJUSTMENT';
+  const newStock = isAbsoluteAdjustment
+    ? quantity
+    : movementType === 'IN' || movementType === 'RETURN'
+      ? currentStock + quantity
+      : currentStock - quantity;
+
+  const handleMovementTypeChange = (value: 'IN' | 'OUT' | 'ADJUSTMENT' | 'RETURN' | 'DAMAGED') => {
+    setMovementType(value);
+    if (value === 'ADJUSTMENT') {
+      setQuantity(currentStock);
+    } else if (movementType === 'ADJUSTMENT') {
+      setQuantity(0);
+    }
+  };
 
   const movementOptions = [
     { value: 'IN', label: 'Stock In', icon: TrendingUp, color: 'text-green-600', bg: 'bg-green-100' },
@@ -108,20 +128,20 @@ export default function StockAdjustmentModal({
                     <p className="font-medium text-gray-900">{item.product?.sku || 'N/A'}</p>
                   </div>
                   <div>
-                    <p className="text-gray-500">Branch</p>
+                    <p className="text-gray-500">Page</p>
                     <p className="font-medium text-gray-900">{item.location?.name || item.branch?.name || 'N/A'}</p>
                   </div>
                   <div>
                     <p className="text-gray-500">{isReload ? 'Current Balance' : 'Current Stock'}</p>
                     <p className="font-medium text-gray-900">
-                      {isReload ? `Rs. ${currentStock.toLocaleString()}` : `${currentStock} units`}
+                      {isReload ? `${getCurrencyCode()} ${formatMoneyAmount(currentStock)}` : `${currentStock} units`}
                     </p>
                   </div>
                   <div>
                     <p className="text-gray-500">Available</p>
                     <p className="font-medium text-gray-900">
                       {isReload
-                        ? `Rs. ${Number(item.availableQuantity).toLocaleString()}`
+                        ? `${getCurrencyCode()} ${formatMoneyAmount(Number(item.availableQuantity))}`
                         : `${item.availableQuantity} units`}
                     </p>
                   </div>
@@ -141,7 +161,7 @@ export default function StockAdjustmentModal({
                       <button
                         key={option.value}
                         type="button"
-                        onClick={() => setMovementType(option.value as 'IN' | 'OUT' | 'ADJUSTMENT' | 'RETURN' | 'DAMAGED')}
+                        onClick={() => handleMovementTypeChange(option.value as 'IN' | 'OUT' | 'ADJUSTMENT' | 'RETURN' | 'DAMAGED')}
                         className={`flex flex-col items-center p-4 rounded-lg border-2 transition-all ${
                           isSelected
                             ? `border-orange-400 ${option.bg}`
@@ -161,22 +181,42 @@ export default function StockAdjustmentModal({
               {/* Quantity Input */}
               <div>
                 <label htmlFor="quantity" className="block text-sm font-medium text-gray-700 mb-2">
-                  {isReload ? 'Amount (LKR)' : 'Quantity'} <span className="text-red-500">*</span>
+                  {isAbsoluteAdjustment
+                    ? isReload
+                      ? `New Balance (${getCurrencyCode()})`
+                      : 'New Stock Count'
+                    : isReload
+                      ? `Amount (${getCurrencyCode()})`
+                      : 'Quantity'}{' '}
+                  <span className="text-red-500">*</span>
                 </label>
+                {isAbsoluteAdjustment && (
+                  <p className="text-xs text-gray-500 mb-2">
+                    {isReload
+                      ? 'Enter the correct credit balance after a count. To remove credit only, use Stock Out instead.'
+                      : 'Enter the correct total after a physical count. To remove units only, use Stock Out instead.'}
+                  </p>
+                )}
                 <input
                   type="number"
                   id="quantity"
-                  min="1"
-                  value={quantity || ''}
-                  onChange={(e) => setQuantity(parseInt(e.target.value) || 0)}
+                  min={isAbsoluteAdjustment ? 0 : 1}
+                  value={quantity === 0 && !isAbsoluteAdjustment ? '' : quantity}
+                  onChange={(e) => setQuantity(Math.max(isAbsoluteAdjustment ? 0 : 0, parseInt(e.target.value, 10) || 0))}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-                  placeholder={isReload ? 'Enter amount in LKR' : 'Enter quantity'}
+                  placeholder={
+                    isAbsoluteAdjustment
+                      ? `Current: ${currentStock}`
+                      : isReload
+                        ? `Enter amount in ${getCurrencyCode()}`
+                        : 'Enter quantity'
+                  }
                   required
                 />
               </div>
 
               {/* Stock Preview */}
-              {quantity > 0 && (
+              {(quantity > 0 || isAbsoluteAdjustment) && (
                 <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
                   <div className="flex items-center justify-between">
                     <div>
@@ -218,7 +258,15 @@ export default function StockAdjustmentModal({
             {/* Footer */}
             <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3">
               <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>Cancel</Button>
-              <Button type="submit" className="bg-orange-600 hover:bg-orange-700 text-white" disabled={loading || quantity <= 0 || (movementType !== 'IN' && movementType !== 'RETURN' && quantity > currentStock)}>
+              <Button
+                type="submit"
+                className="bg-orange-600 hover:bg-orange-700 text-white"
+                disabled={
+                  loading ||
+                  (movementType === 'ADJUSTMENT' ? quantity < 0 : quantity <= 0) ||
+                  (!isAbsoluteAdjustment && movementType !== 'IN' && movementType !== 'RETURN' && quantity > currentStock)
+                }
+              >
                 {loading ? 'Processing...' : 'Adjust Stock'}
               </Button>
             </div>

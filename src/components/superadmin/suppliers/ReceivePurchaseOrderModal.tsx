@@ -4,6 +4,7 @@ import { X, PackageCheck, MapPin } from 'lucide-react';
 import toast from 'react-hot-toast';
 import usePurchaseOrder from '../../../hooks/usePurchaseOrder';
 import { useLocation } from '../../../hooks/useLocation';
+import { formatQty, parseQtyInput, stepOf, type UomProduct } from '../../../utils/qty';
 
 interface ReceivePurchaseOrderModalProps {
   isOpen: boolean;
@@ -19,6 +20,12 @@ interface ReceivePurchaseOrderModalProps {
         id: string;
         name: string;
         productCode: string;
+        trackSerials?: boolean;
+        sellBy?: string;
+        unitOfMeasure?: string;
+        qtyStep?: number;
+        minSaleQty?: number;
+        qtyDecimals?: number;
       };
       quantity: number;
       receivedQuantity?: number;
@@ -40,7 +47,17 @@ interface ProductItem {
   orderedQuantity: number;
   receiveQuantity: number;
   notes: string;
+  trackSerials: boolean;
+  /** one serial per line (or comma separated) */
+  serials: string;
+  sellBy?: string;
+  unitOfMeasure?: string;
+  qtyStep?: number;
+  minSaleQty?: number;
+  qtyDecimals?: number;
 }
+
+const splitSerials = (v: string) => v.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
 
 export default function ReceivePurchaseOrderModal({
   isOpen,
@@ -89,6 +106,13 @@ export default function ReceivePurchaseOrderModal({
         orderedQuantity: item.quantity,
         receiveQuantity: item.quantity - (item.receivedQuantity || 0),
         notes: '',
+        trackSerials: Boolean(item.product!.trackSerials),
+        serials: '',
+        sellBy: item.product!.sellBy,
+        unitOfMeasure: item.product!.unitOfMeasure,
+        qtyStep: item.product!.qtyStep != null ? Number(item.product!.qtyStep) : undefined,
+        minSaleQty: item.product!.minSaleQty != null ? Number(item.product!.minSaleQty) : undefined,
+        qtyDecimals: item.product!.qtyDecimals != null ? Number(item.product!.qtyDecimals) : undefined,
       }));
 
     setProductItems(items);
@@ -108,6 +132,10 @@ export default function ReceivePurchaseOrderModal({
         item.productId === productId ? { ...item, receiveQuantity: Math.max(0, quantity) } : item
       )
     );
+  };
+
+  const handleSerialsChange = (productId: string, serials: string) => {
+    setProductItems((prev) => prev.map((item) => (item.productId === productId ? { ...item, serials } : item)));
   };
 
   const handleNotesChange = (productId: string, notes: string) => {
@@ -138,6 +166,16 @@ export default function ReceivePurchaseOrderModal({
       return;
     }
 
+    // Serial-tracked products: exactly one serial per unit received
+    const badSerials = itemsToReceive.find((item) => {
+      const n = splitSerials(item.serials).length;
+      return (item.trackSerials || n > 0) && n !== item.receiveQuantity;
+    });
+    if (badSerials) {
+      toast.error(`${badSerials.productName}: enter ${badSerials.receiveQuantity} serial number(s)   ${splitSerials(badSerials.serials).length} entered`);
+      return;
+    }
+
     setLoading(true);
     try {
       const receiveData = {
@@ -148,6 +186,7 @@ export default function ReceivePurchaseOrderModal({
           productId: item.productId,
           quantityReceived: item.receiveQuantity,
           notes: item.notes || undefined,
+          ...(splitSerials(item.serials).length ? { serialNumbers: splitSerials(item.serials) } : {}),
         })),
         notes: generalNotes || undefined,
       };
@@ -180,7 +219,7 @@ export default function ReceivePurchaseOrderModal({
   if (!isOpen || !purchaseOrder) return null;
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-4xl" onClick={(e) => e.stopPropagation()}>
         <div className="glass-modal-header flex items-center justify-between">
           <div>
@@ -269,8 +308,8 @@ export default function ReceivePurchaseOrderModal({
                 <PackageCheck className="w-4 h-4 inline mr-1" />
                 Products to Receive
               </label>
-              <div className="border border-gray-300 rounded-lg overflow-hidden">
-                <table className="min-w-full divide-y divide-gray-200">
+              <div className="border border-gray-300 rounded-lg overflow-x-auto">
+                <table className="min-w-[640px] w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
@@ -291,23 +330,32 @@ export default function ReceivePurchaseOrderModal({
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
-                    {productItems.map((item) => (
+                    {productItems.map((item) => {
+                      const uom: UomProduct = {
+                        sellBy: item.sellBy,
+                        unitOfMeasure: item.unitOfMeasure,
+                        qtyStep: item.qtyStep,
+                        minSaleQty: item.minSaleQty,
+                        qtyDecimals: item.qtyDecimals,
+                      };
+                      return (
                       <tr key={item.productId}>
                         <td className="px-4 py-3 text-sm text-gray-900">{item.productCode}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">{item.productName}</td>
                         <td className="px-4 py-3 text-center text-sm text-gray-700">
-                          {item.orderedQuantity}
+                          {formatQty(item.orderedQuantity, uom)}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <input
                             type="number"
                             min="0"
+                            step={stepOf(uom)}
                             max={item.orderedQuantity}
                             value={item.receiveQuantity}
                             onChange={(e) =>
-                              handleQuantityChange(item.productId, parseInt(e.target.value) || 0)
+                              handleQuantityChange(item.productId, parseQtyInput(e.target.value))
                             }
-                            className="w-20 px-2 py-1 border border-gray-300 rounded text-center focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                            className="w-24 px-2 py-1 border border-gray-300 rounded text-center focus:ring-2 focus:ring-orange-400 focus:border-transparent"
                           />
                         </td>
                         <td className="px-4 py-3">
@@ -318,9 +366,22 @@ export default function ReceivePurchaseOrderModal({
                             placeholder="Optional notes..."
                             className="w-full px-2 py-1 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-orange-400 focus:border-transparent"
                           />
+                          {(item.trackSerials || item.serials) && (
+                            <textarea
+                              value={item.serials}
+                              onChange={(e) => handleSerialsChange(item.productId, e.target.value)}
+                              rows={Math.min(Math.max(item.receiveQuantity, 2), 6)}
+                              placeholder={`${item.receiveQuantity} serial / IMEI number(s), one per line`}
+                              className={`mt-1 w-full px-2 py-1 border rounded text-xs font-mono ${splitSerials(item.serials).length === item.receiveQuantity ? 'border-green-300' : 'border-amber-300 bg-amber-50'}`}
+                            />
+                          )}
+                          {!item.trackSerials && !item.serials && (
+                            <button type="button" className="mt-1 text-[11px] text-orange-600" onClick={() => handleSerialsChange(item.productId, ' ')}>+ serial numbers</button>
+                          )}
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>

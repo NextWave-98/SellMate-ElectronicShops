@@ -45,7 +45,11 @@ export default function CancelSaleModal({ isOpen, onClose, sale, onConfirm }: Ca
 
         <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
           <p className="text-sm text-red-700">
-            This will cancel the sale and reverse any stock deductions. This action cannot be undone.
+            This cancels the sale and returns its items to stock. Any amount the customer paid is
+            recorded as refunded (same payment method). If your organization requires admin
+            approval, the cancel is queued until an Admin approves it.
+            For prepared items, cancel only before preparation while the ingredients are still unused.
+            After preparation, use Refund so consumed ingredients remain deducted.
           </p>
         </div>
 

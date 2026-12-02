@@ -19,6 +19,8 @@ export interface ScannedProduct {
   warrantyMonths?: number;
   stock: number;
   isService?: boolean;
+  isMadeToOrder?: boolean;
+  requiresUsedProducts?: boolean;
 }
 
 export interface PrintLabelItem {
@@ -27,6 +29,13 @@ export interface PrintLabelItem {
 }
 
 export interface BarcodeProductSuggestion {
+  /** Net content as printed on the pack, e.g. "330 ml". */
+  quantity?: string;
+  /** Raw external category text   reference only, never saved directly. */
+  categoryLabel?: string;
+  /** Existing SellMate category the external category mapped onto, if any. */
+  categoryId?: string;
+  categoryName?: string;
   name?: string;
   brand?: string;
   model?: string;
@@ -36,11 +45,38 @@ export interface BarcodeProductSuggestion {
 
 export type BarcodeLookupSource = 'catalog' | 'external' | 'barcode_only';
 
+/** Which provider actually answered. Mirrors the backend's ProductLookupSource. */
+export type ProductLookupProvider = 'sellmate' | 'open_food_facts' | 'upcitemdb' | 'none';
+
+/**
+ * Normalized provider answer. Identification metadata only   the backend never
+ * returns price, cost, stock or supplier information from an external lookup.
+ */
+export interface ProductLookupResult {
+  found: boolean;
+  source: ProductLookupProvider;
+  barcode: string;
+  productName?: string;
+  brand?: string;
+  category?: string;
+  quantity?: string;
+  unit?: string;
+  imageUrl?: string;
+  description?: string;
+  /** Answer came from SellMate's barcode cache rather than a live provider call. */
+  fromCache?: boolean;
+  /** Set only when the external category matched an EXISTING category of this org. */
+  categoryId?: string;
+  categoryName?: string;
+}
+
 export interface BarcodeLookupResult {
   barcode: string;
   source: BarcodeLookupSource;
   catalogMatches: ScannedProduct[];
   suggestion?: BarcodeProductSuggestion;
+  /** Present whenever an external lookup ran, so the UI can name the provider. */
+  lookup?: ProductLookupResult;
 }
 
 export interface BarcodeLabelOptions {

@@ -1,3 +1,4 @@
+import { billedLineValues, returnedLineValue, returnedSaleQuantities } from "../../../utils/saleRefundValue";
 import React, { useMemo, useState } from "react";
 import { ArrowLeftRight, Loader2, Search, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -7,6 +8,7 @@ import useSales from "../../../hooks/useSales";
 type RefundMethod = "CASH" | "CARD" | "BANK_TRANSFER";
 
 interface SaleLine {
+  lineId: string;
   productId: string;
   name: string;
   quantity: number;
@@ -29,6 +31,7 @@ interface ReplacementItem {
   quantity: number;
   unitPrice: number;
   costPrice?: number;
+  usedProducts?: Array<{ productId: string; quantityPerUnit: number }>;
   discount?: number;
   warrantyMonths?: number;
   serialNumber?: string;
@@ -96,7 +99,7 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
           ...item,
           returnQty: Math.min(
             item.remainingQty,
-            Math.max(0, Number(qtyByProduct[item.productId] || 0)),
+            Math.max(0, Number(qtyByProduct[item.lineId] || 0)),
           ),
         }))
         .filter((item) => item.returnQty > 0),
@@ -106,8 +109,7 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
   const returnCredit = useMemo(
     () =>
       selectedReturns.reduce((sum, item) => {
-        const unit = item.quantity > 0 ? item.lineTotal / item.quantity : 0;
-        return sum + unit * item.returnQty;
+        return sum + returnedLineValue(item.lineTotal, item.quantity, item.returnQty, item.quantity - item.remainingQty);
       }, 0),
     [selectedReturns],
   );
@@ -150,44 +152,35 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
       const refunds = Array.isArray(raw.saleRefunds)
         ? (raw.saleRefunds as Array<{
             amount?: number;
-            refundItems?: Array<{ productId?: string; product_id?: string; quantity?: number }>;
+            refundItems?: Array<{ productId?: string; product_id?: string; quantity?: number; saleItemId?: string }>;
           }>)
         : [];
       const refunded = refunds.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-      const returnedQtyByProduct = new Map<string, number>();
-      for (const refund of refunds) {
-        for (const item of refund.refundItems || []) {
-          const productId = String(item.productId || item.product_id || "");
-          if (!productId) continue;
-          returnedQtyByProduct.set(
-            productId,
-            (returnedQtyByProduct.get(productId) || 0) + Number(item.quantity || 0),
-          );
-        }
-      }
       const totalAmount = Number(raw.totalAmount ?? raw.total_amount ?? 0);
       const itemsRaw = Array.isArray(raw.saleItems)
         ? (raw.saleItems as Array<Record<string, unknown>>)
         : Array.isArray(raw.items)
           ? (raw.items as Array<Record<string, unknown>>)
           : [];
+      const values = billedLineValues(raw, itemsRaw);
+      const returnedByLine = returnedSaleQuantities(itemsRaw, refunds);
       setSale({
         id: String(raw.id),
         saleNumber: String(raw.saleNumber || raw.sale_number || raw.id),
         status: String(raw.status || "").toUpperCase(),
         totalAmount,
         remainingAmount: Math.max(0, totalAmount - refunded),
-        items: itemsRaw.map((item) => {
+        items: itemsRaw.map((item, index) => {
           const quantity = Number(item.quantity || 0);
-          const unitPrice = Number(item.unitPrice ?? item.unit_price ?? 0);
           const product = (item.product as { id?: string; name?: string } | undefined) || {};
           const productId = String(item.productId || item.product_id || product.id || "");
           return {
+            lineId: String(item.id),
             productId,
             name: String(item.productName || item.product_name || product.name || "Item"),
             quantity,
-            remainingQty: Math.max(0, quantity - (returnedQtyByProduct.get(productId) || 0)),
-            lineTotal: Number(item.subtotal ?? item.totalPrice ?? unitPrice * quantity),
+            remainingQty: Math.max(0, quantity - (returnedByLine.get(String(item.id)) || 0)),
+            lineTotal: values[index],
           };
         }),
       });
@@ -216,6 +209,7 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
       const response = await exchangeSale(sale.id, {
         returnItems: selectedReturns.map((item) => ({
           productId: item.productId,
+          saleItemId: item.lineId,
           quantity: item.returnQty,
         })),
         reason: reason.trim(),
@@ -256,7 +250,6 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
     >
       <div
         className="w-full max-w-lg rounded-xl bg-white border border-gray-200 p-5 max-h-[85vh] overflow-y-auto"
@@ -299,7 +292,7 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
             type="button"
             onClick={() => void searchSales()}
             disabled={searching}
-            className="px-3 py-2 rounded-lg bg-[#1e3a8a] text-white text-sm font-semibold disabled:opacity-40"
+            className="px-3 py-2 rounded-lg bg-brand-orange text-white text-sm font-semibold disabled:opacity-40"
           >
             {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : "Find"}
           </button>
@@ -331,22 +324,22 @@ const PosExchangeDrawer: React.FC<PosExchangeDrawerProps> = ({
             </p>
             <ul className="space-y-2">
               {sale.items.map((item) => (
-                <li key={item.productId} className="flex items-center gap-2 text-sm">
+                <li key={item.lineId} className="flex items-center gap-2 text-sm">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{item.name}</p>
                     <p className="text-[11px] text-gray-500">
-                      Sold {item.quantity} · remaining {item.remainingQty}
+                      Sold {item.quantity} · remaining {item.remainingQty} · billed {formatCurrency(item.lineTotal)}
                     </p>
                   </div>
                   <input
                     type="number"
                     min={0}
                     max={item.remainingQty}
-                    value={qtyByProduct[item.productId] ?? 0}
+                    value={qtyByProduct[item.lineId] ?? 0}
                     onChange={(e) =>
                       setQtyByProduct((prev) => ({
                         ...prev,
-                        [item.productId]: Math.max(
+                        [item.lineId]: Math.max(
                           0,
                           Math.min(item.remainingQty, Number(e.target.value) || 0),
                         ),

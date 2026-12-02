@@ -12,7 +12,6 @@
 
 import { useState, useCallback, useRef } from 'react';
 import { getAccessToken } from '../utils/tokenStorage';
-
 // /qz/sign now validates the SellMate access token when one is sent (and can
 // require it via QZ_SIGN_REQUIRE_AUTH on the server).
 const qzAuthHeader = (): Record<string, string> => {

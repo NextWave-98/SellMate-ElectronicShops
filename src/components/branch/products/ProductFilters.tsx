@@ -1,11 +1,16 @@
 import { Search, Filter, X } from 'lucide-react';
 
+export interface ProductCategoryOption {
+  id: string;
+  name: string;
+}
+
 interface ProductFiltersProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
   selectedCategory: string;
-  onCategoryChange: (category: string) => void;
-  categories: string[];
+  onCategoryChange: (categoryId: string) => void;
+  categories: ProductCategoryOption[];
   onReset?: () => void;
 }
 
@@ -45,7 +50,7 @@ export default function ProductFilters({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search by name or code..."
+            placeholder="Search by name, author or code..."
             className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent text-sm"
           />
         </div>
@@ -59,8 +64,8 @@ export default function ProductFilters({
           >
             <option value="">All Categories</option>
             {categories.map((category) => (
-              <option key={category} value={category}>
-                {category}
+              <option key={category.id} value={category.id}>
+                {category.name}
               </option>
             ))}
           </select>

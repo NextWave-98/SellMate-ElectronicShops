@@ -1,18 +1,22 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 // NOTE: react-hooks/exhaustive-deps is intentionally enforced
 import { useState, useEffect, useCallback } from 'react';
-import { Search, Filter, PackageCheck, Plus, RefreshCw, Eye, CheckCircle2, Trash2 } from 'lucide-react';
+import { Search, Filter, PackageCheck, Plus, RefreshCw, Eye, CheckCircle2, Trash2, RotateCcw, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useGoodsReceipt, type GoodsReceipt } from '../../hooks/useGoodsReceipt';
 import GoodsReceiptTable from '../../components/superadmin/suppliers/GoodsReceiptTable';
 import ViewGoodsReceiptModal from '../../components/superadmin/suppliers/ViewGoodsReceiptModal';
 import ApproveGoodsReceiptModal from '../../components/superadmin/suppliers/ApproveGoodsReceiptModal';
+import ReturnGoodsReceiptModal from '../../components/superadmin/suppliers/ReturnGoodsReceiptModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { confirmDialog } from '@/lib/confirm';
+import VoucherFormatModal, { type VoucherPaperFormat } from '@/components/common/VoucherFormatModal';
+import { printVoucherHtml } from '@/utils/printVoucherHtml';
 
 interface GoodsReceiptFilters {
   page?: number;
@@ -28,6 +32,7 @@ export default function GoodsReceiptsPage() {
     getAllGoodsReceipts,
     deleteGoodsReceipt,
     getGoodsReceiptStats,
+    fetchGrnReceiptHtml,
   } = useGoodsReceipt();
 
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
@@ -47,6 +52,9 @@ export default function GoodsReceiptsPage() {
   // Modals
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [printReceiptId, setPrintReceiptId] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<GoodsReceipt | null>(null);
 
   // Filters
@@ -75,7 +83,7 @@ export default function GoodsReceiptsPage() {
       };
 
       const response = await getAllGoodsReceipts(filters);
-      
+
       if (response?.data) {
         // The backend can respond in two shapes:
         // 1) { success: true, data: [items], pagination: { totalPages } }
@@ -323,6 +331,18 @@ export default function GoodsReceiptsPage() {
                       View Details
                     </Button>
 
+                    <Button
+                      onClick={() => {
+                        setPrintReceiptId(selectedReceipts[0].id);
+                        setIsPrintOpen(true);
+                      }}
+                      size="sm"
+                      className="bg-slate-700 hover:bg-slate-800"
+                    >
+                      <Printer className="w-3.5 h-3.5 mr-1.5" />
+                      Print GRN
+                    </Button>
+
                     {selectedReceipts[0].status === 'PENDING_QC' && (
                       <Button
                         onClick={() => { handleApprove(selectedReceipts[0]); }}
@@ -334,10 +354,24 @@ export default function GoodsReceiptsPage() {
                       </Button>
                     )}
 
-                    {selectedReceipts[0].status !== 'COMPLETED' && (
+                    {selectedReceipts[0].status === 'COMPLETED' && (
                       <Button
                         onClick={() => {
-                          if (confirm('Are you sure you want to delete this goods receipt?')) {
+                          setSelectedReceipt(selectedReceipts[0]);
+                          setIsReturnModalOpen(true);
+                        }}
+                        size="sm"
+                        className="bg-indigo-600 hover:bg-indigo-700"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                        Return Items
+                      </Button>
+                    )}
+
+                    {selectedReceipts[0].status !== 'COMPLETED' && (
+                      <Button
+                        onClick={async () => {
+                          if (await confirmDialog('Are you sure you want to delete this goods receipt?')) {
                             handleDelete(selectedReceipts[0].id);
                             setSelectedReceipts([]);
                           }
@@ -383,7 +417,7 @@ export default function GoodsReceiptsPage() {
         )}
       </Card>
 
-    
+
 
       {/* Modals */}
       <ViewGoodsReceiptModal
@@ -403,6 +437,38 @@ export default function GoodsReceiptsPage() {
         }}
         onSuccess={handleApproveSuccess}
         goodsReceipt={selectedReceipt}
+      />
+
+      <ReturnGoodsReceiptModal
+        isOpen={isReturnModalOpen}
+        onClose={() => {
+          setIsReturnModalOpen(false);
+          setSelectedReceipt(null);
+          setSelectedReceipts([]);
+        }}
+        onSuccess={() => {
+          loadReceipts();
+          setSelectedReceipts([]);
+        }}
+        goodsReceipt={selectedReceipt}
+      />
+
+      <VoucherFormatModal
+        isOpen={isPrintOpen}
+        onClose={() => {
+          setIsPrintOpen(false);
+          setPrintReceiptId(null);
+        }}
+        title="Print Goods Receipt"
+        onConfirm={async (format: VoucherPaperFormat) => {
+          if (!printReceiptId) return;
+          const html = await fetchGrnReceiptHtml(printReceiptId, format);
+          if (!html) {
+            toast.error('Could not load GRN for print');
+            return;
+          }
+          printVoucherHtml(html, format);
+        }}
       />
     </div>
   );

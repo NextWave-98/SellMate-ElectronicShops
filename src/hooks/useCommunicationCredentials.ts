@@ -47,7 +47,7 @@ export const useCommunicationCredentials = () => {
     try {
       const channelParam = channel && channel !== 'ALL' ? `?channel=${channel}` : '';
       const response = await fetchData({
-        endpoint: `/api/communication-credentials/businesses/${businessId}${channelParam}`,
+        endpoint: `/communication-credentials/businesses/${businessId}${channelParam}`,
         method: 'GET',
         silent: true,
       });
@@ -65,7 +65,7 @@ export const useCommunicationCredentials = () => {
   // Get single credential
   const getCredential = useCallback(async (credentialId: string) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}`,
+      endpoint: `/communication-credentials/${credentialId}`,
       method: 'GET',
       silent: true,
     });
@@ -82,7 +82,7 @@ export const useCommunicationCredentials = () => {
     payload: CreateCredentialPayload
   ) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/businesses/${businessId}`,
+      endpoint: `/communication-credentials/businesses/${businessId}`,
       method: 'POST',
       data: payload,
     });
@@ -96,7 +96,7 @@ export const useCommunicationCredentials = () => {
     payload: UpdateCredentialPayload
   ) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}`,
+      endpoint: `/communication-credentials/${credentialId}`,
       method: 'PUT',
       data: payload,
     });
@@ -107,7 +107,7 @@ export const useCommunicationCredentials = () => {
   // Delete credential
   const deleteCredential = useCallback(async (credentialId: string) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}`,
+      endpoint: `/communication-credentials/${credentialId}`,
       method: 'DELETE',
     });
 
@@ -117,7 +117,7 @@ export const useCommunicationCredentials = () => {
   // Toggle credential active status
   const toggleCredential = useCallback(async (credentialId: string) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}/toggle`,
+      endpoint: `/communication-credentials/${credentialId}/toggle`,
       method: 'PATCH',
     });
 
@@ -127,7 +127,7 @@ export const useCommunicationCredentials = () => {
   // Validate credential
   const validateCredential = useCallback(async (credentialId: string) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}/validate`,
+      endpoint: `/communication-credentials/${credentialId}/validate`,
       method: 'POST',
     });
 
@@ -140,7 +140,7 @@ export const useCommunicationCredentials = () => {
   // Reset quota
   const resetQuota = useCallback(async (credentialId: string) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}/reset-quota`,
+      endpoint: `/communication-credentials/${credentialId}/reset-quota`,
       method: 'POST',
     });
 
@@ -150,7 +150,7 @@ export const useCommunicationCredentials = () => {
   // Get usage statistics
   const getUsageStats = useCallback(async (credentialId: string) => {
     const response = await fetchData({
-      endpoint: `/api/communication-credentials/${credentialId}/usage`,
+      endpoint: `/communication-credentials/${credentialId}/usage`,
       method: 'GET',
       silent: true,
     });

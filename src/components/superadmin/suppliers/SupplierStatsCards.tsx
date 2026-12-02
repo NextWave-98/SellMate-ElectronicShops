@@ -1,5 +1,6 @@
 import { Users, Package, DollarSign, AlertCircle } from 'lucide-react';
 import type { SupplierStats } from '../../../types/supplier.types';
+import { formatCurrency } from '@/utils/currency';
 
 interface SupplierStatsCardsProps {
   stats: SupplierStats;
@@ -28,7 +29,7 @@ export default function SupplierStatsCards({ stats, hideFinancials = false }: Su
     },
     {
       title: 'Total Purchase Value',
-      value: `LKR ${(stats.totalPurchaseValue/1000000 ).toFixed(2)} M`,
+      value: formatCurrency(stats.totalPurchaseValue),
       subtitle: 'All time',
       icon: DollarSign,
       color: 'bg-green-500',
@@ -37,7 +38,7 @@ export default function SupplierStatsCards({ stats, hideFinancials = false }: Su
     },
     {
       title: 'Outstanding Payments',
-      value: `LKR ${(stats.outstandingPayments/1000000 ).toFixed(2)} M`,
+      value: formatCurrency(stats.outstandingPayments),
       subtitle: 'Pending',
       icon: AlertCircle,
       color: 'bg-red-500',

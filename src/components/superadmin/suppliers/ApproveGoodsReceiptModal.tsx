@@ -16,6 +16,7 @@ interface ApproveGoodsReceiptModalProps {
 interface Branch {
   id: string;
   name: string;
+  locationCode?: string;
   code: string;
 }
 
@@ -32,6 +33,9 @@ export default function ApproveGoodsReceiptModal({
   const [branches, setBranches] = useState<Branch[]>([]);
   const [locationId, setLocationId] = useState('');
   const [qualityCheckNotes, setQualityCheckNotes] = useState('');
+  // Serial / IMEI per receipt line (required for products that track serials)
+  const [serialsByItem, setSerialsByItem] = useState<Record<string, string>>({});
+  const splitSerials = (v?: string) => String(v || '').split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
 
   useEffect(() => {
     if (isOpen) {
@@ -48,7 +52,7 @@ export default function ApproveGoodsReceiptModal({
         const responseData = response.data as unknown as { locations?: any[] };
         const locations = Array.isArray(response.data) ? response.data : responseData.locations || [];
         setBranches(locations as unknown as Branch[]);
-      
+
         const mainStore = locations.find(
           (b: any) => b.code === 'MAIN' || b.code === 'WAREHOUSE' || b.locationCode === 'MAIN' || b.locationCode === 'WAREHOUSE'
         );
@@ -77,11 +81,24 @@ export default function ApproveGoodsReceiptModal({
       return;
     }
 
+    const bad = goodsReceipt.items.find((item: any) => {
+      const n = splitSerials(serialsByItem[item.id]).length;
+      return item.acceptedQuantity > 0 && (item.product?.trackSerials || n > 0) && n !== item.acceptedQuantity;
+    });
+    if (bad) {
+      toast.error(`${(bad as any).product?.name || 'Item'}: enter ${bad.acceptedQuantity} serial number(s)`);
+      return;
+    }
+
     setLoading(true);
     try {
+     const serials = goodsReceipt.items
+        .filter((item) => splitSerials(serialsByItem[item.id]).length > 0)
+        .map((item) => ({ itemId: item.id, serialNumbers: splitSerials(serialsByItem[item.id]) }));
      const res= await approveGoodsReceipt(goodsReceipt.id, {
         locationId,
         qualityCheckNotes: qualityCheckNotes || undefined,
+        ...(serials.length ? { serials } : {}),
       });
 
      if(res?.success===true){
@@ -98,6 +115,7 @@ export default function ApproveGoodsReceiptModal({
   const handleClose = () => {
     setLocationId('');
     setQualityCheckNotes('');
+    setSerialsByItem({});
     onClose();
   };
 
@@ -107,7 +125,7 @@ export default function ApproveGoodsReceiptModal({
   const totalRejected = goodsReceipt.items.reduce((sum, item) => sum + item.rejectedQuantity, 0);
 
   return (
-    <div className="glass-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="glass-modal-overlay">
       <div className="glass-modal-panel max-w-3xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="glass-modal-header flex items-center justify-between">
@@ -173,7 +191,7 @@ export default function ApproveGoodsReceiptModal({
             {/* Items Preview */}
             <div>
               <h3 className="text-sm font-medium text-gray-700 mb-2">Items to be Added to Inventory</h3>
-              <div className="border rounded-lg overflow-hidden">
+              <div className="border rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>
@@ -189,6 +207,18 @@ export default function ApproveGoodsReceiptModal({
                         <td className="px-4 py-2">
                           <div className="text-sm font-medium text-gray-900">{item.product?.name}</div>
                           <div className="text-xs text-gray-500">{item.product?.productCode}</div>
+                          {item.acceptedQuantity > 0 && ((item.product as any)?.trackSerials || serialsByItem[item.id] !== undefined) && (
+                            <textarea
+                              value={serialsByItem[item.id] ?? ''}
+                              onChange={(e) => setSerialsByItem((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                              rows={Math.min(Math.max(item.acceptedQuantity, 2), 6)}
+                              placeholder={`${item.acceptedQuantity} serial / IMEI number(s), one per line`}
+                              className={`mt-1 w-full px-2 py-1 border rounded text-xs font-mono ${splitSerials(serialsByItem[item.id]).length === item.acceptedQuantity ? 'border-green-300' : 'border-amber-300 bg-amber-50'}`}
+                            />
+                          )}
+                          {item.acceptedQuantity > 0 && !(item.product as any)?.trackSerials && serialsByItem[item.id] === undefined && (
+                            <button type="button" className="mt-1 text-[11px] text-orange-600" onClick={() => setSerialsByItem((prev) => ({ ...prev, [item.id]: '' }))}>+ serial numbers</button>
+                          )}
                         </td>
                         <td className="px-4 py-2 text-sm text-green-600 font-semibold">
                           {item.acceptedQuantity}
@@ -235,7 +265,7 @@ export default function ApproveGoodsReceiptModal({
             {/* Warning */}
             <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
               <p className="text-sm text-yellow-800">
-                <strong>Warning:</strong> This action will update the inventory for the selected branch. 
+                <strong>Warning:</strong> This action will update the inventory for the selected branch.
                 Once approved, the goods receipt cannot be modified. Please ensure all information is correct.
               </p>
             </div>

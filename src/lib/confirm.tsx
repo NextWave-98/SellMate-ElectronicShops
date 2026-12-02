@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface ConfirmOptions {
   title?: string;
@@ -45,20 +45,19 @@ function ConfirmModal({
   onClose: (result: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const closed = useRef(false);
 
   useEffect(() => {
     // trigger enter transition
     const t = requestAnimationFrame(() => setOpen(true));
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose(false);
-      if (e.key === 'Enter') onClose(true);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      cancelAnimationFrame(t);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
+    return () => cancelAnimationFrame(t);
+  }, []);
+
+  const choose = (result: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose(result);
+  };
 
   const {
     title = 'Please confirm',
@@ -81,7 +80,6 @@ function ConfirmModal({
         className={`absolute inset-0 bg-black/40 transition-opacity duration-150 ${
           open ? 'opacity-100' : 'opacity-0'
         }`}
-        onClick={() => onClose(false)}
       />
       <div
         className={`relative w-full max-w-sm rounded-xl bg-white p-6 shadow-xl transition-all duration-150 ${
@@ -93,19 +91,21 @@ function ConfirmModal({
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            onClick={() => onClose(false)}
-            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-300"
+            disabled={closed.current}
+            onClick={() => choose(false)}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-300 disabled:opacity-50"
           >
             {cancelText}
           </button>
           <button
             type="button"
             autoFocus
-            onClick={() => onClose(true)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-white focus:outline-none focus:ring-2 ${
+            disabled={closed.current}
+            onClick={() => choose(true)}
+            className={`rounded-lg px-4 py-2 text-sm font-medium text-white focus:outline-none focus:ring-2 disabled:opacity-50 ${
               danger
                 ? 'bg-red-600 hover:bg-red-700 focus:ring-red-400'
-                : 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-400'
+                : 'bg-blue-600 hover:bg-blue-700 focus:ring-brand-orange/30'
             }`}
           >
             {confirmText}

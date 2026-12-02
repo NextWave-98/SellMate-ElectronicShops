@@ -1,0 +1,2775 @@
+[
+  {
+    "file": "src/App.tsx",
+    "state": "different",
+    "target": 51,
+    "reference": 51
+  },
+  {
+    "file": "src/components/AggregateAnalyticsConsent.tsx",
+    "state": "reference-only",
+    "lines": 24
+  },
+  {
+    "file": "src/components/FacebookLeads/FacebookConnectButton.tsx",
+    "state": "different",
+    "target": 191,
+    "reference": 179
+  },
+  {
+    "file": "src/components/FacebookLeads/LeadInteractionPanel.tsx",
+    "state": "different",
+    "target": 241,
+    "reference": 340
+  },
+  {
+    "file": "src/components/FacebookLeads/LeadProductPicker.tsx",
+    "state": "different",
+    "target": 302,
+    "reference": 329
+  },
+  {
+    "file": "src/components/IdentityDocumentFields.tsx",
+    "state": "reference-only",
+    "lines": 34
+  },
+  {
+    "file": "src/components/RegionalHistoryPanel.tsx",
+    "state": "reference-only",
+    "lines": 19
+  },
+  {
+    "file": "src/components/RegionalRuntimeBoundary.tsx",
+    "state": "reference-only",
+    "lines": 14
+  },
+  {
+    "file": "src/components/RegionalSettingsFields.tsx",
+    "state": "reference-only",
+    "lines": 171
+  },
+  {
+    "file": "src/components/RepairNoticeAcknowledgement.tsx",
+    "state": "reference-only",
+    "lines": 24
+  },
+  {
+    "file": "src/components/StructuredAddressFields.tsx",
+    "state": "reference-only",
+    "lines": 13
+  },
+  {
+    "file": "src/components/TimezoneInput.tsx",
+    "state": "reference-only",
+    "lines": 10
+  },
+  {
+    "file": "src/components/WhatsApp/EmbeddedSignupButton.tsx",
+    "state": "different",
+    "target": 177,
+    "reference": 164
+  },
+  {
+    "file": "src/components/WorkCalendarPanel.tsx",
+    "state": "reference-only",
+    "lines": 51
+  },
+  {
+    "file": "src/components/attendance/BiometricAttendanceAdmin.tsx",
+    "state": "different",
+    "target": 184,
+    "reference": 346
+  },
+  {
+    "file": "src/components/auth/AuthSplitLayout.tsx",
+    "state": "different",
+    "target": 62,
+    "reference": 126
+  },
+  {
+    "file": "src/components/billing/PayPalBillPayment.tsx",
+    "state": "reference-only",
+    "lines": 157
+  },
+  {
+    "file": "src/components/billing/SubscriptionBlockedNotice.tsx",
+    "state": "different",
+    "target": 84,
+    "reference": 88
+  },
+  {
+    "file": "src/components/billing/SubscriptionDueBanner.tsx",
+    "state": "different",
+    "target": 117,
+    "reference": 114
+  },
+  {
+    "file": "src/components/branch/courier/CourierShipmentModal.tsx",
+    "state": "different",
+    "target": 986,
+    "reference": 1013
+  },
+  {
+    "file": "src/components/branch/jobsheets/JobSheetFilters.tsx",
+    "state": "different",
+    "target": 190,
+    "reference": 206
+  },
+  {
+    "file": "src/components/branch/jobsheets/JobSheetTable.tsx",
+    "state": "different",
+    "target": 292,
+    "reference": 333
+  },
+  {
+    "file": "src/components/branch/pos/BillModal.tsx",
+    "state": "different",
+    "target": 408,
+    "reference": 452
+  },
+  {
+    "file": "src/components/branch/pos/CashDrawerBlocker.tsx",
+    "state": "different",
+    "target": 131,
+    "reference": 156
+  },
+  {
+    "file": "src/components/branch/pos/CashDrawerOpenOverlay.tsx",
+    "state": "different",
+    "target": 81,
+    "reference": 103
+  },
+  {
+    "file": "src/components/branch/pos/POSSettingsBlocker.tsx",
+    "state": "different",
+    "target": 65,
+    "reference": 65
+  },
+  {
+    "file": "src/components/branch/pos/PaymentModal.tsx",
+    "state": "different",
+    "target": 2385,
+    "reference": 2435
+  },
+  {
+    "file": "src/components/branch/pos/PoleDisplayModal.tsx",
+    "state": "different",
+    "target": 370,
+    "reference": 370
+  },
+  {
+    "file": "src/components/branch/pos/PosExchangeDrawer.tsx",
+    "state": "different",
+    "target": 395,
+    "reference": 388
+  },
+  {
+    "file": "src/components/branch/pos/PosReturnDrawer.tsx",
+    "state": "different",
+    "target": 492,
+    "reference": 514
+  },
+  {
+    "file": "src/components/branch/pos/PrintOptionsModal.tsx",
+    "state": "different",
+    "target": 395,
+    "reference": 395
+  },
+  {
+    "file": "src/components/branch/pos/ProductGrid.tsx",
+    "state": "different",
+    "target": 345,
+    "reference": 345
+  },
+  {
+    "file": "src/components/branch/pos/QuantityKeypadModal.tsx",
+    "state": "different",
+    "target": 223,
+    "reference": 222
+  },
+  {
+    "file": "src/components/branch/pos/SelectFreeItemsModal.tsx",
+    "state": "different",
+    "target": 152,
+    "reference": 159
+  },
+  {
+    "file": "src/components/branch/pos/ShareBillModal.tsx",
+    "state": "different",
+    "target": 339,
+    "reference": 392
+  },
+  {
+    "file": "src/components/branch/pos/UsedProductsModal.tsx",
+    "state": "reference-only",
+    "lines": 60
+  },
+  {
+    "file": "src/components/branch/pos/VariantFilterModal.tsx",
+    "state": "different",
+    "target": 192,
+    "reference": 189
+  },
+  {
+    "file": "src/components/branch/products/ProductFilters.tsx",
+    "state": "different",
+    "target": 72,
+    "reference": 77
+  },
+  {
+    "file": "src/components/branch/products/ProductsTable.tsx",
+    "state": "different",
+    "target": 186,
+    "reference": 188
+  },
+  {
+    "file": "src/components/branch/returns/ApproveReturnModal.tsx",
+    "state": "different",
+    "target": 202,
+    "reference": 204
+  },
+  {
+    "file": "src/components/branch/returns/BulkScanReturnModal.tsx",
+    "state": "different",
+    "target": 500,
+    "reference": 505
+  },
+  {
+    "file": "src/components/branch/returns/CreateReturnModal.tsx",
+    "state": "different",
+    "target": 1088,
+    "reference": 1102
+  },
+  {
+    "file": "src/components/branch/returns/InspectReturnModal.tsx",
+    "state": "different",
+    "target": 233,
+    "reference": 235
+  },
+  {
+    "file": "src/components/branch/returns/ProcessReturnModal.tsx",
+    "state": "different",
+    "target": 463,
+    "reference": 485
+  },
+  {
+    "file": "src/components/branch/returns/ProductReturnFilters.tsx",
+    "state": "different",
+    "target": 156,
+    "reference": 157
+  },
+  {
+    "file": "src/components/branch/returns/ProductReturnStatsCards.tsx",
+    "state": "different",
+    "target": 182,
+    "reference": 184
+  },
+  {
+    "file": "src/components/branch/returns/ProductReturnTable.tsx",
+    "state": "different",
+    "target": 267,
+    "reference": 279
+  },
+  {
+    "file": "src/components/branch/returns/RejectReturnModal.tsx",
+    "state": "different",
+    "target": 161,
+    "reference": 163
+  },
+  {
+    "file": "src/components/branch/returns/ViewReturnModal.tsx",
+    "state": "different",
+    "target": 317,
+    "reference": 318
+  },
+  {
+    "file": "src/components/branch/sales/BranchSalesDashboard.tsx",
+    "state": "different",
+    "target": 920,
+    "reference": 861
+  },
+  {
+    "file": "src/components/branch/sales/UnifiedSalesAnalyticsDashboard.tsx",
+    "state": "different",
+    "target": 1461,
+    "reference": 1495
+  },
+  {
+    "file": "src/components/calendar/CalendarDaySheet.tsx",
+    "state": "reference-only",
+    "lines": 363
+  },
+  {
+    "file": "src/components/calendar/CalendarMonthGrid.tsx",
+    "state": "reference-only",
+    "lines": 175
+  },
+  {
+    "file": "src/components/calendar/calendarTheme.ts",
+    "state": "reference-only",
+    "lines": 58
+  },
+  {
+    "file": "src/components/calendar/monthGrid.ts",
+    "state": "reference-only",
+    "lines": 102
+  },
+  {
+    "file": "src/components/common/AddFinancialDetailsModal.tsx",
+    "state": "different",
+    "target": 417,
+    "reference": 440
+  },
+  {
+    "file": "src/components/common/AdvanceItemRelease.tsx",
+    "state": "reference-only",
+    "lines": 95
+  },
+  {
+    "file": "src/components/common/AiListScanModal.tsx",
+    "state": "different",
+    "target": 395,
+    "reference": 395
+  },
+  {
+    "file": "src/components/common/AllOrdersTab.tsx",
+    "state": "different",
+    "target": 1632,
+    "reference": 1905
+  },
+  {
+    "file": "src/components/common/BarcodeScannerModal.tsx",
+    "state": "different",
+    "target": 417,
+    "reference": 423
+  },
+  {
+    "file": "src/components/common/BranchSwitcher.tsx",
+    "state": "different",
+    "target": 395,
+    "reference": 398
+  },
+  {
+    "file": "src/components/common/BrandModelFields.tsx",
+    "state": "reference-only",
+    "lines": 59
+  },
+  {
+    "file": "src/components/common/BrandNameInput.tsx",
+    "state": "reference-only",
+    "lines": 17
+  },
+  {
+    "file": "src/components/common/CourierSettingsModal.tsx",
+    "state": "different",
+    "target": 796,
+    "reference": 909
+  },
+  {
+    "file": "src/components/common/DataRawModal.tsx",
+    "state": "different",
+    "target": 338,
+    "reference": 336
+  },
+  {
+    "file": "src/components/common/DenominationCounter.tsx",
+    "state": "different",
+    "target": 66,
+    "reference": 68
+  },
+  {
+    "file": "src/components/common/GlassModal.tsx",
+    "state": "different",
+    "target": 50,
+    "reference": 48
+  },
+  {
+    "file": "src/components/common/GlassModalShell.tsx",
+    "state": "different",
+    "target": 31,
+    "reference": 30
+  },
+  {
+    "file": "src/components/common/HeaderNotifications.tsx",
+    "state": "different",
+    "target": 311,
+    "reference": 321
+  },
+  {
+    "file": "src/components/common/ImportCsvModal.tsx",
+    "state": "reference-only",
+    "lines": 94
+  },
+  {
+    "file": "src/components/common/LanguageSwitcher.tsx",
+    "state": "different",
+    "target": 22,
+    "reference": 22
+  },
+  {
+    "file": "src/components/common/LocationSelector.tsx",
+    "state": "different",
+    "target": 180,
+    "reference": 180
+  },
+  {
+    "file": "src/components/common/SearchSelect.tsx",
+    "state": "different",
+    "target": 174,
+    "reference": 175
+  },
+  {
+    "file": "src/components/common/VoucherFormatModal.tsx",
+    "state": "different",
+    "target": 136,
+    "reference": 136
+  },
+  {
+    "file": "src/components/courier/BulkImportCustomerReview.tsx",
+    "state": "different",
+    "target": 374,
+    "reference": 481
+  },
+  {
+    "file": "src/components/courier/KoombiyoReturnsPanel.tsx",
+    "state": "different",
+    "target": 199,
+    "reference": 199
+  },
+  {
+    "file": "src/components/courier/PendingApprovalShipments.tsx",
+    "state": "different",
+    "target": 345,
+    "reference": 346
+  },
+  {
+    "file": "src/components/courier/modals/BulkLabelModal.tsx",
+    "state": "different",
+    "target": 194,
+    "reference": 209
+  },
+  {
+    "file": "src/components/courier/modals/CourierShipmentModal.tsx",
+    "state": "different",
+    "target": 2251,
+    "reference": 2404
+  },
+  {
+    "file": "src/components/courier/modals/LabelDownloadModal.tsx",
+    "state": "different",
+    "target": 249,
+    "reference": 266
+  },
+  {
+    "file": "src/components/courier/modals/ScanBulkStatusModal.tsx",
+    "state": "different",
+    "target": 348,
+    "reference": 348
+  },
+  {
+    "file": "src/components/courier/modals/StatusUpdateModal.tsx",
+    "state": "different",
+    "target": 184,
+    "reference": 184
+  },
+  {
+    "file": "src/components/courier/modals/TrackingModal.tsx",
+    "state": "different",
+    "target": 408,
+    "reference": 477
+  },
+  {
+    "file": "src/components/courier/modals/index.ts",
+    "state": "different",
+    "target": 7,
+    "reference": 8
+  },
+  {
+    "file": "src/components/creditors/CreditorsReport.tsx",
+    "state": "different",
+    "target": 420,
+    "reference": 421
+  },
+  {
+    "file": "src/components/debtors/DebtorsReport.tsx",
+    "state": "different",
+    "target": 1080,
+    "reference": 1079
+  },
+  {
+    "file": "src/components/installments/InstallmentPlanPrint.tsx",
+    "state": "reference-only",
+    "lines": 64
+  },
+  {
+    "file": "src/components/invoices/InvoicePreviewPanel.tsx",
+    "state": "different",
+    "target": 84,
+    "reference": 94
+  },
+  {
+    "file": "src/components/organizationadmin/products/ManageVariantsModal.tsx",
+    "state": "different",
+    "target": 559,
+    "reference": 578
+  },
+  {
+    "file": "src/components/organizationadmin/products/ManualStockEntryModal.tsx",
+    "state": "different",
+    "target": 647,
+    "reference": 702
+  },
+  {
+    "file": "src/components/organizationadmin/products/VariantBatchBuilder.tsx",
+    "state": "reference-only",
+    "lines": 200
+  },
+  {
+    "file": "src/components/organizationadmin/products/VariantPOSSearch.tsx",
+    "state": "different",
+    "target": 305,
+    "reference": 311
+  },
+  {
+    "file": "src/components/organizationadmin/products/VariantTypeManagerModal.tsx",
+    "state": "different",
+    "target": 348,
+    "reference": 349
+  },
+  {
+    "file": "src/components/organizationadmin/repair-quotes/RepairPricingSettings.tsx",
+    "state": "reference-only",
+    "lines": 316
+  },
+  {
+    "file": "src/components/organizationadmin/repair-quotes/types.ts",
+    "state": "reference-only",
+    "lines": 103
+  },
+  {
+    "file": "src/components/organizationadmin/sales/OrgUnifiedSalesAnalyticsDashboard.tsx",
+    "state": "different",
+    "target": 1236,
+    "reference": 1250
+  },
+  {
+    "file": "src/components/repair-calculator/CalculatorJobForm.tsx",
+    "state": "reference-only",
+    "lines": 72
+  },
+  {
+    "file": "src/components/repair-calculator/JobRepairPricingPanel.tsx",
+    "state": "reference-only",
+    "lines": 56
+  },
+  {
+    "file": "src/components/repair-calculator/PriceResult.tsx",
+    "state": "reference-only",
+    "lines": 37
+  },
+  {
+    "file": "src/components/repair-calculator/RepairCalculatorSettings.tsx",
+    "state": "reference-only",
+    "lines": 260
+  },
+  {
+    "file": "src/components/repair-calculator/RepairPricingGuide.tsx",
+    "state": "reference-only",
+    "lines": 74
+  },
+  {
+    "file": "src/components/repair-calculator/RepairProductFields.tsx",
+    "state": "reference-only",
+    "lines": 26
+  },
+  {
+    "file": "src/components/repair-calculator/product-device.ts",
+    "state": "reference-only",
+    "lines": 44
+  },
+  {
+    "file": "src/components/repair-calculator/types.ts",
+    "state": "reference-only",
+    "lines": 53
+  },
+  {
+    "file": "src/components/sales/CancelSaleModal.tsx",
+    "state": "different",
+    "target": 81,
+    "reference": 85
+  },
+  {
+    "file": "src/components/sales/RefundSaleModal.tsx",
+    "state": "different",
+    "target": 137,
+    "reference": 351
+  },
+  {
+    "file": "src/components/sales/SaleInvoiceFormatModal.tsx",
+    "state": "different",
+    "target": 147,
+    "reference": 148
+  },
+  {
+    "file": "src/components/settings/PrinterSettings.tsx",
+    "state": "different",
+    "target": 690,
+    "reference": 889
+  },
+  {
+    "file": "src/components/superadmin/categories/AddCategoryModal.tsx",
+    "state": "different",
+    "target": 382,
+    "reference": 401
+  },
+  {
+    "file": "src/components/superadmin/categories/CategoryImageInput.tsx",
+    "state": "reference-only",
+    "lines": 72
+  },
+  {
+    "file": "src/components/superadmin/categories/CategoryTable.tsx",
+    "state": "different",
+    "target": 210,
+    "reference": 218
+  },
+  {
+    "file": "src/components/superadmin/categories/EditCategoryModal.tsx",
+    "state": "different",
+    "target": 240,
+    "reference": 261
+  },
+  {
+    "file": "src/components/superadmin/categories/ViewCategoryModal.tsx",
+    "state": "different",
+    "target": 147,
+    "reference": 149
+  },
+  {
+    "file": "src/components/superadmin/communication/CreateCredentialModal.tsx",
+    "state": "different",
+    "target": 731,
+    "reference": 887
+  },
+  {
+    "file": "src/components/superadmin/communication/EditCredentialModal.tsx",
+    "state": "different",
+    "target": 435,
+    "reference": 594
+  },
+  {
+    "file": "src/components/superadmin/customers/AddCustomerModal.tsx",
+    "state": "different",
+    "target": 384,
+    "reference": 430
+  },
+  {
+    "file": "src/components/superadmin/customers/BulkSMSDifferentModal.tsx",
+    "state": "different",
+    "target": 249,
+    "reference": 254
+  },
+  {
+    "file": "src/components/superadmin/customers/BulkSMSSameModal.tsx",
+    "state": "different",
+    "target": 160,
+    "reference": 162
+  },
+  {
+    "file": "src/components/superadmin/customers/BulkUploadModal.tsx",
+    "state": "different",
+    "target": 277,
+    "reference": 270
+  },
+  {
+    "file": "src/components/superadmin/customers/CustomerFormModal.tsx",
+    "state": "different",
+    "target": 373,
+    "reference": 383
+  },
+  {
+    "file": "src/components/superadmin/customers/CustomerInfoModal.tsx",
+    "state": "different",
+    "target": 286,
+    "reference": 288
+  },
+  {
+    "file": "src/components/superadmin/customers/CustomerTable.tsx",
+    "state": "different",
+    "target": 161,
+    "reference": 165
+  },
+  {
+    "file": "src/components/superadmin/customers/EditCustomerModal.tsx",
+    "state": "different",
+    "target": 467,
+    "reference": 529
+  },
+  {
+    "file": "src/components/superadmin/inventory/InventoryTable.tsx",
+    "state": "different",
+    "target": 373,
+    "reference": 442
+  },
+  {
+    "file": "src/components/superadmin/inventory/LogProductUsageModal.tsx",
+    "state": "different",
+    "target": 779,
+    "reference": 808
+  },
+  {
+    "file": "src/components/superadmin/inventory/StockAdjustmentModal.tsx",
+    "state": "different",
+    "target": 230,
+    "reference": 278
+  },
+  {
+    "file": "src/components/superadmin/inventory/StockMovementsModal.tsx",
+    "state": "different",
+    "target": 306,
+    "reference": 440
+  },
+  {
+    "file": "src/components/superadmin/inventory/StockTransferModal.tsx",
+    "state": "different",
+    "target": 263,
+    "reference": 275
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/AddDeviceModal.tsx",
+    "state": "different",
+    "target": 252,
+    "reference": 263
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/AddJobSheetModal.tsx",
+    "state": "different",
+    "target": 1011,
+    "reference": 911
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/AddPaymentModal.tsx",
+    "state": "different",
+    "target": 294,
+    "reference": 303
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/EditJobSheetModal.tsx",
+    "state": "different",
+    "target": 497,
+    "reference": 532
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/JobSheetFilters.tsx",
+    "state": "different",
+    "target": 184,
+    "reference": 199
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/JobSheetTable.tsx",
+    "state": "different",
+    "target": 305,
+    "reference": 348
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/JobSheetUsagePanel.tsx",
+    "state": "different",
+    "target": 858,
+    "reference": 670
+  },
+  {
+    "file": "src/components/superadmin/jobsheets/ViewJobSheetModal.tsx",
+    "state": "different",
+    "target": 575,
+    "reference": 705
+  },
+  {
+    "file": "src/components/superadmin/notifications/NotificationDashboard.tsx",
+    "state": "different",
+    "target": 372,
+    "reference": 372
+  },
+  {
+    "file": "src/components/superadmin/notifications/NotificationSettings.tsx",
+    "state": "different",
+    "target": 369,
+    "reference": 349
+  },
+  {
+    "file": "src/components/superadmin/organizations/AddOrganizationModal.tsx",
+    "state": "different",
+    "target": 691,
+    "reference": 697
+  },
+  {
+    "file": "src/components/superadmin/organizations/SecretKeyModal.tsx",
+    "state": "different",
+    "target": 109,
+    "reference": 108
+  },
+  {
+    "file": "src/components/superadmin/products/ProductTransferModal.tsx",
+    "state": "different",
+    "target": 440,
+    "reference": 532
+  },
+  {
+    "file": "src/components/superadmin/purchaseorders/AddPurchaseOrderModal.tsx",
+    "state": "different",
+    "target": 740,
+    "reference": 798
+  },
+  {
+    "file": "src/components/superadmin/purchaseorders/AddPurchaseOrderPaymentModal.tsx",
+    "state": "different",
+    "target": 426,
+    "reference": 434
+  },
+  {
+    "file": "src/components/superadmin/purchaseorders/DeletePurchaseOrderModal.tsx",
+    "state": "different",
+    "target": 141,
+    "reference": 140
+  },
+  {
+    "file": "src/components/superadmin/purchaseorders/EditPurchaseOrderModal.tsx",
+    "state": "different",
+    "target": 701,
+    "reference": 776
+  },
+  {
+    "file": "src/components/superadmin/purchaseorders/ImportPurchaseOrdersModal.tsx",
+    "state": "reference-only",
+    "lines": 37
+  },
+  {
+    "file": "src/components/superadmin/purchaseorders/ViewPurchaseOrderModal.tsx",
+    "state": "different",
+    "target": 264,
+    "reference": 267
+  },
+  {
+    "file": "src/components/superadmin/sales/ImportPastSalesModal.tsx",
+    "state": "reference-only",
+    "lines": 37
+  },
+  {
+    "file": "src/components/superadmin/sales/PaymentMethodBadge.tsx",
+    "state": "different",
+    "target": 66,
+    "reference": 66
+  },
+  {
+    "file": "src/components/superadmin/sales/PendingPaymentModal.tsx",
+    "state": "different",
+    "target": 144,
+    "reference": 146
+  },
+  {
+    "file": "src/components/superadmin/sales/SalesFilters.tsx",
+    "state": "different",
+    "target": 149,
+    "reference": 150
+  },
+  {
+    "file": "src/components/superadmin/sales/SalesTable.tsx",
+    "state": "different",
+    "target": 403,
+    "reference": 408
+  },
+  {
+    "file": "src/components/superadmin/sales/charts/AreaChart.tsx",
+    "state": "different",
+    "target": 61,
+    "reference": 61
+  },
+  {
+    "file": "src/components/superadmin/sales/charts/BarChart.tsx",
+    "state": "different",
+    "target": 50,
+    "reference": 50
+  },
+  {
+    "file": "src/components/superadmin/sales/charts/DonutChart.tsx",
+    "state": "different",
+    "target": 77,
+    "reference": 77
+  },
+  {
+    "file": "src/components/superadmin/sales/charts/LineChart.tsx",
+    "state": "different",
+    "target": 50,
+    "reference": 50
+  },
+  {
+    "file": "src/components/superadmin/sales/charts/PieChart.tsx",
+    "state": "different",
+    "target": 58,
+    "reference": 58
+  },
+  {
+    "file": "src/components/superadmin/sales/charts/USAGE_EXAMPLES.tsx",
+    "state": "different",
+    "target": 253,
+    "reference": 253
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/BranchPerformanceCard.tsx",
+    "state": "different",
+    "target": 65,
+    "reference": 67
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/PaymentMethodChart.tsx",
+    "state": "different",
+    "target": 76,
+    "reference": 76
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/RecentSalesCard.tsx",
+    "state": "different",
+    "target": 161,
+    "reference": 162
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/RecentSalesTable.tsx",
+    "state": "different",
+    "target": 174,
+    "reference": 175
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/RevenueChart.tsx",
+    "state": "different",
+    "target": 74,
+    "reference": 74
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/SaleDetailsModal.tsx",
+    "state": "different",
+    "target": 426,
+    "reference": 427
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/SalesDashboard.tsx",
+    "state": "different",
+    "target": 141,
+    "reference": 147
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/StaffPerformanceCard.tsx",
+    "state": "different",
+    "target": 61,
+    "reference": 66
+  },
+  {
+    "file": "src/components/superadmin/sales/dashboard/TopProductsCard.tsx",
+    "state": "different",
+    "target": 61,
+    "reference": 66
+  },
+  {
+    "file": "src/components/superadmin/shops/AddShopModal.tsx",
+    "state": "different",
+    "target": 302,
+    "reference": 304
+  },
+  {
+    "file": "src/components/superadmin/shops/EditShopModal.tsx",
+    "state": "different",
+    "target": 334,
+    "reference": 448
+  },
+  {
+    "file": "src/components/superadmin/shops/ViewShopModal.tsx",
+    "state": "different",
+    "target": 348,
+    "reference": 355
+  },
+  {
+    "file": "src/components/superadmin/staff/AddStaffModal.tsx",
+    "state": "different",
+    "target": 521,
+    "reference": 552
+  },
+  {
+    "file": "src/components/superadmin/staff/AssignBranchModal.tsx",
+    "state": "different",
+    "target": 270,
+    "reference": 270
+  },
+  {
+    "file": "src/components/superadmin/staff/EditStaffModal.tsx",
+    "state": "different",
+    "target": 713,
+    "reference": 721
+  },
+  {
+    "file": "src/components/superadmin/staff/StaffFilters.tsx",
+    "state": "different",
+    "target": 114,
+    "reference": 113
+  },
+  {
+    "file": "src/components/superadmin/staff/StaffTable.tsx",
+    "state": "different",
+    "target": 164,
+    "reference": 173
+  },
+  {
+    "file": "src/components/superadmin/stock/AddStockModal.tsx",
+    "state": "different",
+    "target": 600,
+    "reference": 574
+  },
+  {
+    "file": "src/components/superadmin/stock/BulkUploadModal.tsx",
+    "state": "different",
+    "target": 252,
+    "reference": 384
+  },
+  {
+    "file": "src/components/superadmin/stock/DeleteStockModal.tsx",
+    "state": "different",
+    "target": 97,
+    "reference": 97
+  },
+  {
+    "file": "src/components/superadmin/stock/EditStockModal.tsx",
+    "state": "different",
+    "target": 524,
+    "reference": 502
+  },
+  {
+    "file": "src/components/superadmin/stock/StockFilters.tsx",
+    "state": "different",
+    "target": 151,
+    "reference": 151
+  },
+  {
+    "file": "src/components/superadmin/stock/StockStatsCards.tsx",
+    "state": "different",
+    "target": 86,
+    "reference": 92
+  },
+  {
+    "file": "src/components/superadmin/stock/StockTable.tsx",
+    "state": "different",
+    "target": 448,
+    "reference": 467
+  },
+  {
+    "file": "src/components/superadmin/stock/StockTransferModal.tsx",
+    "state": "different",
+    "target": 287,
+    "reference": 287
+  },
+  {
+    "file": "src/components/superadmin/stock/ViewStockModal.tsx",
+    "state": "different",
+    "target": 462,
+    "reference": 477
+  },
+  {
+    "file": "src/components/superadmin/stocktransfer/CreateTransferModal.tsx",
+    "state": "different",
+    "target": 508,
+    "reference": 514
+  },
+  {
+    "file": "src/components/superadmin/stocktransfer/TransferListTable.tsx",
+    "state": "different",
+    "target": 356,
+    "reference": 386
+  },
+  {
+    "file": "src/components/superadmin/stocktransfer/ViewTransferModal.tsx",
+    "state": "different",
+    "target": 290,
+    "reference": 361
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/AddPaymentModal.tsx",
+    "state": "different",
+    "target": 292,
+    "reference": 292
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/AddPlanModal.tsx",
+    "state": "different",
+    "target": 419,
+    "reference": 419
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/AddSubscriptionModal.tsx",
+    "state": "different",
+    "target": 303,
+    "reference": 303
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/EditPlanModal.tsx",
+    "state": "different",
+    "target": 417,
+    "reference": 417
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/ViewPaymentModal.tsx",
+    "state": "different",
+    "target": 214,
+    "reference": 214
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/ViewPlanModal.tsx",
+    "state": "different",
+    "target": 157,
+    "reference": 153
+  },
+  {
+    "file": "src/components/superadmin/subscriptions/ViewSubscriptionModal.tsx",
+    "state": "different",
+    "target": 272,
+    "reference": 272
+  },
+  {
+    "file": "src/components/superadmin/suppliers/AddSupplierModal.tsx",
+    "state": "different",
+    "target": 681,
+    "reference": 687
+  },
+  {
+    "file": "src/components/superadmin/suppliers/ApproveGoodsReceiptModal.tsx",
+    "state": "different",
+    "target": 277,
+    "reference": 307
+  },
+  {
+    "file": "src/components/superadmin/suppliers/CreateGoodsReceiptModal.tsx",
+    "state": "different",
+    "target": 449,
+    "reference": 478
+  },
+  {
+    "file": "src/components/superadmin/suppliers/DeleteSupplierModal.tsx",
+    "state": "different",
+    "target": 106,
+    "reference": 106
+  },
+  {
+    "file": "src/components/superadmin/suppliers/EditSupplierModal.tsx",
+    "state": "different",
+    "target": 760,
+    "reference": 768
+  },
+  {
+    "file": "src/components/superadmin/suppliers/GoodsReceiptTable.tsx",
+    "state": "different",
+    "target": 228,
+    "reference": 224
+  },
+  {
+    "file": "src/components/superadmin/suppliers/PurchaseOrderTable.tsx",
+    "state": "different",
+    "target": 271,
+    "reference": 231
+  },
+  {
+    "file": "src/components/superadmin/suppliers/ReceivePurchaseOrderModal.tsx",
+    "state": "different",
+    "target": 385,
+    "reference": 446
+  },
+  {
+    "file": "src/components/superadmin/suppliers/ReturnGoodsReceiptModal.tsx",
+    "state": "different",
+    "target": 176,
+    "reference": 176
+  },
+  {
+    "file": "src/components/superadmin/suppliers/SupplierStatsCards.tsx",
+    "state": "different",
+    "target": 76,
+    "reference": 77
+  },
+  {
+    "file": "src/components/superadmin/suppliers/SupplierTable.tsx",
+    "state": "different",
+    "target": 242,
+    "reference": 205
+  },
+  {
+    "file": "src/components/superadmin/suppliers/UpdatePOStatusModal.tsx",
+    "state": "different",
+    "target": 192,
+    "reference": 192
+  },
+  {
+    "file": "src/components/superadmin/suppliers/ViewGoodsReceiptModal.tsx",
+    "state": "different",
+    "target": 277,
+    "reference": 277
+  },
+  {
+    "file": "src/components/superadmin/suppliers/ViewSupplierModal.tsx",
+    "state": "different",
+    "target": 609,
+    "reference": 611
+  },
+  {
+    "file": "src/components/superadmin/warranty/AssignTechnicianModal.tsx",
+    "state": "different",
+    "target": 176,
+    "reference": 175
+  },
+  {
+    "file": "src/components/superadmin/warranty/CreateClaimModal.tsx",
+    "state": "different",
+    "target": 359,
+    "reference": 360
+  },
+  {
+    "file": "src/components/superadmin/warranty/PremiumWarrantyCard.tsx",
+    "state": "different",
+    "target": 486,
+    "reference": 487
+  },
+  {
+    "file": "src/components/superadmin/warranty/ResolveClaimModal.tsx",
+    "state": "different",
+    "target": 343,
+    "reference": 343
+  },
+  {
+    "file": "src/components/superadmin/warranty/UpdateClaimStatusModal.tsx",
+    "state": "different",
+    "target": 162,
+    "reference": 161
+  },
+  {
+    "file": "src/components/superadmin/warranty/ViewClaimModal.tsx",
+    "state": "different",
+    "target": 294,
+    "reference": 296
+  },
+  {
+    "file": "src/components/supplier/SupplierSidebar.tsx",
+    "state": "different",
+    "target": 151,
+    "reference": 150
+  },
+  {
+    "file": "src/components/ui/alert-dialog.tsx",
+    "state": "different",
+    "target": 199,
+    "reference": 204
+  },
+  {
+    "file": "src/components/ui/badge.tsx",
+    "state": "different",
+    "target": 49,
+    "reference": 49
+  },
+  {
+    "file": "src/components/ui/button.tsx",
+    "state": "different",
+    "target": 65,
+    "reference": 67
+  },
+  {
+    "file": "src/components/ui/calendar.tsx",
+    "state": "different",
+    "target": 219,
+    "reference": 221
+  },
+  {
+    "file": "src/components/ui/card.tsx",
+    "state": "different",
+    "target": 93,
+    "reference": 93
+  },
+  {
+    "file": "src/components/ui/dialog.tsx",
+    "state": "different",
+    "target": 207,
+    "reference": 188
+  },
+  {
+    "file": "src/components/ui/dropdown-menu.tsx",
+    "state": "different",
+    "target": 258,
+    "reference": 258
+  },
+  {
+    "file": "src/components/ui/input-otp.tsx",
+    "state": "different",
+    "target": 78,
+    "reference": 78
+  },
+  {
+    "file": "src/components/ui/popover.tsx",
+    "state": "different",
+    "target": 88,
+    "reference": 88
+  },
+  {
+    "file": "src/components/ui/select.tsx",
+    "state": "different",
+    "target": 195,
+    "reference": 196
+  },
+  {
+    "file": "src/components/ui/sonner.tsx",
+    "state": "different",
+    "target": 41,
+    "reference": 41
+  },
+  {
+    "file": "src/config/permissions.config.ts",
+    "state": "different",
+    "target": 359,
+    "reference": 965
+  },
+  {
+    "file": "src/context/AuthContext.tsx",
+    "state": "different",
+    "target": 405,
+    "reference": 408
+  },
+  {
+    "file": "src/context/BusinessContext.tsx",
+    "state": "different",
+    "target": 114,
+    "reference": 104
+  },
+  {
+    "file": "src/data/systemUsageContent.ts",
+    "state": "different",
+    "target": 757,
+    "reference": 2087
+  },
+  {
+    "file": "src/hooks/useAISettings.ts",
+    "state": "different",
+    "target": 190,
+    "reference": 190
+  },
+  {
+    "file": "src/hooks/useAccountingMethods.ts",
+    "state": "reference-only",
+    "lines": 22
+  },
+  {
+    "file": "src/hooks/useAppThemeVariant.ts",
+    "state": "different",
+    "target": 5,
+    "reference": 8
+  },
+  {
+    "file": "src/hooks/useBarcode.ts",
+    "state": "different",
+    "target": 247,
+    "reference": 283
+  },
+  {
+    "file": "src/hooks/useBillingStatus.ts",
+    "state": "different",
+    "target": 73,
+    "reference": 76
+  },
+  {
+    "file": "src/hooks/useBranchSales.ts",
+    "state": "different",
+    "target": 307,
+    "reference": 315
+  },
+  {
+    "file": "src/hooks/useBranchScope.ts",
+    "state": "different",
+    "target": 137,
+    "reference": 156
+  },
+  {
+    "file": "src/hooks/useBundleOffer.ts",
+    "state": "reference-only",
+    "lines": 123
+  },
+  {
+    "file": "src/hooks/useBusinessProfile.ts",
+    "state": "different",
+    "target": 160,
+    "reference": 219
+  },
+  {
+    "file": "src/hooks/useCanAddStock.ts",
+    "state": "reference-only",
+    "lines": 28
+  },
+  {
+    "file": "src/hooks/useCanViewCashDrawerBalance.ts",
+    "state": "reference-only",
+    "lines": 27
+  },
+  {
+    "file": "src/hooks/useCanViewProductCost.ts",
+    "state": "reference-only",
+    "lines": 27
+  },
+  {
+    "file": "src/hooks/useCashDrawer.ts",
+    "state": "different",
+    "target": 182,
+    "reference": 241
+  },
+  {
+    "file": "src/hooks/useCms.ts",
+    "state": "different",
+    "target": 46,
+    "reference": 62
+  },
+  {
+    "file": "src/hooks/useCommunicationCredentials.ts",
+    "state": "different",
+    "target": 189,
+    "reference": 189
+  },
+  {
+    "file": "src/hooks/useCourier.ts",
+    "state": "different",
+    "target": 1374,
+    "reference": 1595
+  },
+  {
+    "file": "src/hooks/useCourierCustomerSearch.ts",
+    "state": "reference-only",
+    "lines": 59
+  },
+  {
+    "file": "src/hooks/useCustomer.ts",
+    "state": "different",
+    "target": 287,
+    "reference": 301
+  },
+  {
+    "file": "src/hooks/useDashboard.ts",
+    "state": "different",
+    "target": 144,
+    "reference": 145
+  },
+  {
+    "file": "src/hooks/useDiscount.ts",
+    "state": "different",
+    "target": 173,
+    "reference": 174
+  },
+  {
+    "file": "src/hooks/useFetch.tsx",
+    "state": "different",
+    "target": 462,
+    "reference": 462
+  },
+  {
+    "file": "src/hooks/useFreeOffer.ts",
+    "state": "different",
+    "target": 164,
+    "reference": 172
+  },
+  {
+    "file": "src/hooks/useGoodsReceipt.ts",
+    "state": "different",
+    "target": 284,
+    "reference": 330
+  },
+  {
+    "file": "src/hooks/useIdentityAccess.ts",
+    "state": "reference-only",
+    "lines": 9
+  },
+  {
+    "file": "src/hooks/useInventory.ts",
+    "state": "different",
+    "target": 327,
+    "reference": 452
+  },
+  {
+    "file": "src/hooks/useJobSheet.ts",
+    "state": "different",
+    "target": 495,
+    "reference": 565
+  },
+  {
+    "file": "src/hooks/useLocation.ts",
+    "state": "different",
+    "target": 213,
+    "reference": 246
+  },
+  {
+    "file": "src/hooks/useNotification.ts",
+    "state": "different",
+    "target": 474,
+    "reference": 474
+  },
+  {
+    "file": "src/hooks/useOperationsCalendar.ts",
+    "state": "reference-only",
+    "lines": 47
+  },
+  {
+    "file": "src/hooks/useOrgSales.ts",
+    "state": "different",
+    "target": 282,
+    "reference": 290
+  },
+  {
+    "file": "src/hooks/usePOSSettings.ts",
+    "state": "different",
+    "target": 274,
+    "reference": 334
+  },
+  {
+    "file": "src/hooks/usePermissions.ts",
+    "state": "different",
+    "target": 246,
+    "reference": 260
+  },
+  {
+    "file": "src/hooks/usePosExpense.ts",
+    "state": "different",
+    "target": 86,
+    "reference": 100
+  },
+  {
+    "file": "src/hooks/usePosHeldCart.ts",
+    "state": "different",
+    "target": 89,
+    "reference": 105
+  },
+  {
+    "file": "src/hooks/usePosTax.ts",
+    "state": "reference-only",
+    "lines": 20
+  },
+  {
+    "file": "src/hooks/usePrinter.ts",
+    "state": "different",
+    "target": 282,
+    "reference": 281
+  },
+  {
+    "file": "src/hooks/useProduct.ts",
+    "state": "different",
+    "target": 604,
+    "reference": 649
+  },
+  {
+    "file": "src/hooks/useProductCategory.ts",
+    "state": "different",
+    "target": 162,
+    "reference": 179
+  },
+  {
+    "file": "src/hooks/useProductReturn.ts",
+    "state": "different",
+    "target": 398,
+    "reference": 406
+  },
+  {
+    "file": "src/hooks/useProfile.ts",
+    "state": "different",
+    "target": 200,
+    "reference": 202
+  },
+  {
+    "file": "src/hooks/usePurchaseOrder.ts",
+    "state": "different",
+    "target": 399,
+    "reference": 474
+  },
+  {
+    "file": "src/hooks/useRegionalFormat.ts",
+    "state": "reference-only",
+    "lines": 17
+  },
+  {
+    "file": "src/hooks/useReports.ts",
+    "state": "different",
+    "target": 240,
+    "reference": 257
+  },
+  {
+    "file": "src/hooks/useRole.ts",
+    "state": "different",
+    "target": 202,
+    "reference": 202
+  },
+  {
+    "file": "src/hooks/useSales.ts",
+    "state": "different",
+    "target": 1303,
+    "reference": 1425
+  },
+  {
+    "file": "src/hooks/useStaff.ts",
+    "state": "different",
+    "target": 528,
+    "reference": 538
+  },
+  {
+    "file": "src/hooks/useStockTransfer.ts",
+    "state": "different",
+    "target": 369,
+    "reference": 309
+  },
+  {
+    "file": "src/hooks/useSubscription.ts",
+    "state": "different",
+    "target": 626,
+    "reference": 631
+  },
+  {
+    "file": "src/hooks/useSupplier.ts",
+    "state": "different",
+    "target": 265,
+    "reference": 268
+  },
+  {
+    "file": "src/hooks/useSupplierAuth.ts",
+    "state": "different",
+    "target": 174,
+    "reference": 175
+  },
+  {
+    "file": "src/hooks/useSupplierPortal.ts",
+    "state": "different",
+    "target": 163,
+    "reference": 160
+  },
+  {
+    "file": "src/hooks/useVerticalUploads.ts",
+    "state": "different",
+    "target": 50,
+    "reference": 51
+  },
+  {
+    "file": "src/hooks/useWhatsAppInbox.ts",
+    "state": "different",
+    "target": 248,
+    "reference": 256
+  },
+  {
+    "file": "src/i18n/notification-messages.ts",
+    "state": "reference-only",
+    "lines": 346
+  },
+  {
+    "file": "src/i18n/translations.ts",
+    "state": "different",
+    "target": 56,
+    "reference": 121
+  },
+  {
+    "file": "src/i18n/useT.ts",
+    "state": "different",
+    "target": 43,
+    "reference": 41
+  },
+  {
+    "file": "src/index.css",
+    "state": "different",
+    "target": 511,
+    "reference": 564
+  },
+  {
+    "file": "src/layouts/branch/BranchLayout.tsx",
+    "state": "different",
+    "target": 187,
+    "reference": 182
+  },
+  {
+    "file": "src/layouts/branch/BranchNavbar.tsx",
+    "state": "different",
+    "target": 258,
+    "reference": 314
+  },
+  {
+    "file": "src/layouts/branch/BranchSidebar.tsx",
+    "state": "different",
+    "target": 226,
+    "reference": 468
+  },
+  {
+    "file": "src/layouts/platform/PlatformLayout.tsx",
+    "state": "different",
+    "target": 77,
+    "reference": 77
+  },
+  {
+    "file": "src/layouts/platform/PlatformSidebar.tsx",
+    "state": "different",
+    "target": 244,
+    "reference": 244
+  },
+  {
+    "file": "src/layouts/platform/PlatformTopNavbar.tsx",
+    "state": "different",
+    "target": 119,
+    "reference": 118
+  },
+  {
+    "file": "src/layouts/superadmin/Sidebar.tsx",
+    "state": "different",
+    "target": 473,
+    "reference": 632
+  },
+  {
+    "file": "src/layouts/superadmin/SuperadminLayout.tsx",
+    "state": "different",
+    "target": 160,
+    "reference": 148
+  },
+  {
+    "file": "src/layouts/superadmin/TopNavbar.tsx",
+    "state": "different",
+    "target": 278,
+    "reference": 330
+  },
+  {
+    "file": "src/layouts/supplier/SupplierLayout.tsx",
+    "state": "different",
+    "target": 65,
+    "reference": 65
+  },
+  {
+    "file": "src/lib/confirm.tsx",
+    "state": "different",
+    "target": 120,
+    "reference": 120
+  },
+  {
+    "file": "src/lib/glass.ts",
+    "state": "different",
+    "target": 35,
+    "reference": 35
+  },
+  {
+    "file": "src/lib/invoices/invoice-pdf.ts",
+    "state": "different",
+    "target": 442,
+    "reference": 445
+  },
+  {
+    "file": "src/lib/invoices/invoice-totals.ts",
+    "state": "different",
+    "target": 87,
+    "reference": 100
+  },
+  {
+    "file": "src/lib/invoices/types.ts",
+    "state": "different",
+    "target": 71,
+    "reference": 77
+  },
+  {
+    "file": "src/lib/modal-backdrop.ts",
+    "state": "different",
+    "target": 15,
+    "reference": 8
+  },
+  {
+    "file": "src/lib/payroll/paysheet-pdf.ts",
+    "state": "different",
+    "target": 491,
+    "reference": 492
+  },
+  {
+    "file": "src/lib/poleDisplay.ts",
+    "state": "different",
+    "target": 480,
+    "reference": 481
+  },
+  {
+    "file": "src/lib/starPrint.ts",
+    "state": "different",
+    "target": 636,
+    "reference": 636
+  },
+  {
+    "file": "src/lib/theme-fields.ts",
+    "state": "different",
+    "target": 10,
+    "reference": 10
+  },
+  {
+    "file": "src/pages/FacebookLeads/FacebookLeads.tsx",
+    "state": "different",
+    "target": 1061,
+    "reference": 2290
+  },
+  {
+    "file": "src/pages/FacebookLeads/LeadFormsPage.tsx",
+    "state": "different",
+    "target": 340,
+    "reference": 926
+  },
+  {
+    "file": "src/pages/FacebookLeads/WebLeadFormsPage.tsx",
+    "state": "different",
+    "target": 556,
+    "reference": 554
+  },
+  {
+    "file": "src/pages/Settings/FacebookLeadsSettings.tsx",
+    "state": "different",
+    "target": 725,
+    "reference": 476
+  },
+  {
+    "file": "src/pages/Settings/WhatsAppSettings.tsx",
+    "state": "different",
+    "target": 571,
+    "reference": 572
+  },
+  {
+    "file": "src/pages/WhatsApp/WhatsAppOrders.tsx",
+    "state": "different",
+    "target": 602,
+    "reference": 603
+  },
+  {
+    "file": "src/pages/auth/AdminLoginPage.tsx",
+    "state": "different",
+    "target": 157,
+    "reference": 171
+  },
+  {
+    "file": "src/pages/auth/BillingPaymentPage.tsx",
+    "state": "reference-only",
+    "lines": 5
+  },
+  {
+    "file": "src/pages/auth/LoginPage.tsx",
+    "state": "different",
+    "target": 263,
+    "reference": 306
+  },
+  {
+    "file": "src/pages/auth/SubscriptionRenewalPage.tsx",
+    "state": "reference-only",
+    "lines": 59
+  },
+  {
+    "file": "src/pages/branch/AddCustomerFinancialDetailsPage.tsx",
+    "state": "different",
+    "target": 429,
+    "reference": 434
+  },
+  {
+    "file": "src/pages/branch/AddonRequestsPage.tsx",
+    "state": "different",
+    "target": 276,
+    "reference": 275
+  },
+  {
+    "file": "src/pages/branch/AdvancePaymentsPage.tsx",
+    "state": "different",
+    "target": 601,
+    "reference": 750
+  },
+  {
+    "file": "src/pages/branch/BarcodeGeneratorPage.tsx",
+    "state": "different",
+    "target": 1043,
+    "reference": 1280
+  },
+  {
+    "file": "src/pages/branch/BranchAllOrdersPage.tsx",
+    "state": "different",
+    "target": 23,
+    "reference": 23
+  },
+  {
+    "file": "src/pages/branch/BranchDashboardPage.tsx",
+    "state": "different",
+    "target": 823,
+    "reference": 848
+  },
+  {
+    "file": "src/pages/branch/BranchStaffReportsPage.tsx",
+    "state": "different",
+    "target": 345,
+    "reference": 322
+  },
+  {
+    "file": "src/pages/branch/CashDrawerPage.tsx",
+    "state": "different",
+    "target": 824,
+    "reference": 948
+  },
+  {
+    "file": "src/pages/branch/CourierPage.tsx",
+    "state": "different",
+    "target": 1823,
+    "reference": 2014
+  },
+  {
+    "file": "src/pages/branch/CourierPerformancePage.tsx",
+    "state": "different",
+    "target": 400,
+    "reference": 400
+  },
+  {
+    "file": "src/pages/branch/CreateInstallmentPlanPage.tsx",
+    "state": "different",
+    "target": 1083,
+    "reference": 1328
+  },
+  {
+    "file": "src/pages/branch/CustomerDisplayPage.tsx",
+    "state": "different",
+    "target": 423,
+    "reference": 430
+  },
+  {
+    "file": "src/pages/branch/CustomersPage.tsx",
+    "state": "different",
+    "target": 562,
+    "reference": 573
+  },
+  {
+    "file": "src/pages/branch/EditCustomerFinancialDetailsPage.tsx",
+    "state": "different",
+    "target": 472,
+    "reference": 477
+  },
+  {
+    "file": "src/pages/branch/EditInstallmentPlanPage.tsx",
+    "state": "different",
+    "target": 322,
+    "reference": 324
+  },
+  {
+    "file": "src/pages/branch/ExpensesPage.tsx",
+    "state": "different",
+    "target": 341,
+    "reference": 386
+  },
+  {
+    "file": "src/pages/branch/InstallmentDetailPage.tsx",
+    "state": "different",
+    "target": 652,
+    "reference": 724
+  },
+  {
+    "file": "src/pages/branch/InstallmentsPage.tsx",
+    "state": "different",
+    "target": 420,
+    "reference": 422
+  },
+  {
+    "file": "src/pages/branch/JobSheetsPage.tsx",
+    "state": "different",
+    "target": 583,
+    "reference": 654
+  },
+  {
+    "file": "src/pages/branch/KioskAttendancePage.tsx",
+    "state": "different",
+    "target": 112,
+    "reference": 112
+  },
+  {
+    "file": "src/pages/branch/POSPage.tsx",
+    "state": "different",
+    "target": 1234,
+    "reference": 1299
+  },
+  {
+    "file": "src/pages/branch/PendingOrdersPage.tsx",
+    "state": "different",
+    "target": 278,
+    "reference": 280
+  },
+  {
+    "file": "src/pages/branch/ProductsPage.tsx",
+    "state": "different",
+    "target": 616,
+    "reference": 706
+  },
+  {
+    "file": "src/pages/branch/QuickPOSPage.tsx",
+    "state": "different",
+    "target": 7080,
+    "reference": 8731
+  },
+  {
+    "file": "src/pages/branch/ReturnsPage.tsx",
+    "state": "different",
+    "target": 505,
+    "reference": 569
+  },
+  {
+    "file": "src/pages/calendar/OperationsCalendarPage.tsx",
+    "state": "reference-only",
+    "lines": 328
+  },
+  {
+    "file": "src/pages/home/CountryPage.tsx",
+    "state": "reference-only",
+    "lines": 56
+  },
+  {
+    "file": "src/pages/home/CourierServicesPage.tsx",
+    "state": "different",
+    "target": 925,
+    "reference": 928
+  },
+  {
+    "file": "src/pages/home/HomePage.tsx",
+    "state": "different",
+    "target": 1223,
+    "reference": 1216
+  },
+  {
+    "file": "src/pages/organizationadmin/AIAnalyticsPage.tsx",
+    "state": "different",
+    "target": 1066,
+    "reference": 1067
+  },
+  {
+    "file": "src/pages/organizationadmin/ActivityLogsPage.tsx",
+    "state": "different",
+    "target": 716,
+    "reference": 717
+  },
+  {
+    "file": "src/pages/organizationadmin/AddProductPage.tsx",
+    "state": "different",
+    "target": 2077,
+    "reference": 2242
+  },
+  {
+    "file": "src/pages/organizationadmin/AddonRequestsPage.tsx",
+    "state": "different",
+    "target": 412,
+    "reference": 411
+  },
+  {
+    "file": "src/pages/organizationadmin/AdvancePaymentsPage.tsx",
+    "state": "different",
+    "target": 668,
+    "reference": 817
+  },
+  {
+    "file": "src/pages/organizationadmin/AllOrdersPage.tsx",
+    "state": "different",
+    "target": 33,
+    "reference": 34
+  },
+  {
+    "file": "src/pages/organizationadmin/BarcodeGeneratorPage.tsx",
+    "state": "different",
+    "target": 1050,
+    "reference": 1310
+  },
+  {
+    "file": "src/pages/organizationadmin/BundleOffersPage.tsx",
+    "state": "reference-only",
+    "lines": 505
+  },
+  {
+    "file": "src/pages/organizationadmin/CashDrawerOverviewPage.tsx",
+    "state": "different",
+    "target": 421,
+    "reference": 849
+  },
+  {
+    "file": "src/pages/organizationadmin/CategoriesPage.tsx",
+    "state": "different",
+    "target": 431,
+    "reference": 444
+  },
+  {
+    "file": "src/pages/organizationadmin/CommunicationSettingsPage.tsx",
+    "state": "different",
+    "target": 1106,
+    "reference": 1113
+  },
+  {
+    "file": "src/pages/organizationadmin/CourierPage.tsx",
+    "state": "different",
+    "target": 972,
+    "reference": 974
+  },
+  {
+    "file": "src/pages/organizationadmin/CrmTasksPage.tsx",
+    "state": "different",
+    "target": 387,
+    "reference": 395
+  },
+  {
+    "file": "src/pages/organizationadmin/CustomersPage.tsx",
+    "state": "different",
+    "target": 545,
+    "reference": 544
+  },
+  {
+    "file": "src/pages/organizationadmin/DashboardPage.tsx",
+    "state": "different",
+    "target": 1223,
+    "reference": 1085
+  },
+  {
+    "file": "src/pages/organizationadmin/DiscountsPage.tsx",
+    "state": "different",
+    "target": 811,
+    "reference": 812
+  },
+  {
+    "file": "src/pages/organizationadmin/EditProductPage.tsx",
+    "state": "different",
+    "target": 2061,
+    "reference": 2281
+  },
+  {
+    "file": "src/pages/organizationadmin/FreeOffersPage.tsx",
+    "state": "different",
+    "target": 491,
+    "reference": 501
+  },
+  {
+    "file": "src/pages/organizationadmin/GoodsReceiptsPage.tsx",
+    "state": "different",
+    "target": 410,
+    "reference": 476
+  },
+  {
+    "file": "src/pages/organizationadmin/InventoryPage.tsx",
+    "state": "different",
+    "target": 828,
+    "reference": 976
+  },
+  {
+    "file": "src/pages/organizationadmin/InventoryPartsPage.tsx",
+    "state": "reference-only",
+    "lines": 58
+  },
+  {
+    "file": "src/pages/organizationadmin/InvoicesPage.tsx",
+    "state": "different",
+    "target": 442,
+    "reference": 462
+  },
+  {
+    "file": "src/pages/organizationadmin/JobSheetsPage.tsx",
+    "state": "different",
+    "target": 720,
+    "reference": 795
+  },
+  {
+    "file": "src/pages/organizationadmin/LaunchSettingsPage.tsx",
+    "state": "reference-only",
+    "lines": 121
+  },
+  {
+    "file": "src/pages/organizationadmin/LegacyPartsPage.tsx",
+    "state": "reference-only",
+    "lines": 27
+  },
+  {
+    "file": "src/pages/organizationadmin/NotificationsPage.tsx",
+    "state": "different",
+    "target": 367,
+    "reference": 362
+  },
+  {
+    "file": "src/pages/organizationadmin/OrganizationsPage.tsx",
+    "state": "different",
+    "target": 546,
+    "reference": 547
+  },
+  {
+    "file": "src/pages/organizationadmin/POSSettingsPage.tsx",
+    "state": "different",
+    "target": 1438,
+    "reference": 2095
+  },
+  {
+    "file": "src/pages/organizationadmin/PartsPage.tsx",
+    "state": "different",
+    "target": 502,
+    "reference": 2
+  },
+  {
+    "file": "src/pages/organizationadmin/PaymentsPage.tsx",
+    "state": "different",
+    "target": 679,
+    "reference": 713
+  },
+  {
+    "file": "src/pages/organizationadmin/PayrollPage.tsx",
+    "state": "different",
+    "target": 1965,
+    "reference": 1966
+  },
+  {
+    "file": "src/pages/organizationadmin/PermissionsPage.tsx",
+    "state": "different",
+    "target": 346,
+    "reference": 346
+  },
+  {
+    "file": "src/pages/organizationadmin/ProductUsagePage.tsx",
+    "state": "different",
+    "target": 610,
+    "reference": 626
+  },
+  {
+    "file": "src/pages/organizationadmin/ProfilePage.tsx",
+    "state": "different",
+    "target": 846,
+    "reference": 1038
+  },
+  {
+    "file": "src/pages/organizationadmin/RecurringBillingPage.tsx",
+    "state": "reference-only",
+    "lines": 73
+  },
+  {
+    "file": "src/pages/organizationadmin/RepairCalculatorPage.tsx",
+    "state": "reference-only",
+    "lines": 337
+  },
+  {
+    "file": "src/pages/organizationadmin/RepairQuotesPage.tsx",
+    "state": "reference-only",
+    "lines": 486
+  },
+  {
+    "file": "src/pages/organizationadmin/ReportsPage.tsx",
+    "state": "different",
+    "target": 4130,
+    "reference": 4536
+  },
+  {
+    "file": "src/pages/organizationadmin/ReturnsPage.tsx",
+    "state": "different",
+    "target": 502,
+    "reference": 529
+  },
+  {
+    "file": "src/pages/organizationadmin/RoleManagementPage.tsx",
+    "state": "different",
+    "target": 616,
+    "reference": 642
+  },
+  {
+    "file": "src/pages/organizationadmin/SalesPage.tsx",
+    "state": "different",
+    "target": 2350,
+    "reference": 2372
+  },
+  {
+    "file": "src/pages/organizationadmin/SerialNumbersPage.tsx",
+    "state": "different",
+    "target": 181,
+    "reference": 181
+  },
+  {
+    "file": "src/pages/organizationadmin/ShipmentTrackingPage.tsx",
+    "state": "different",
+    "target": 2758,
+    "reference": 2896
+  },
+  {
+    "file": "src/pages/organizationadmin/ShopPage.tsx",
+    "state": "different",
+    "target": 466,
+    "reference": 416
+  },
+  {
+    "file": "src/pages/organizationadmin/StaffPage.tsx",
+    "state": "different",
+    "target": 612,
+    "reference": 613
+  },
+  {
+    "file": "src/pages/organizationadmin/StaffSkillsPage.tsx",
+    "state": "different",
+    "target": 318,
+    "reference": 318
+  },
+  {
+    "file": "src/pages/organizationadmin/StockDashboardPage.tsx",
+    "state": "different",
+    "target": 742,
+    "reference": 1109
+  },
+  {
+    "file": "src/pages/organizationadmin/StockPage.tsx",
+    "state": "different",
+    "target": 621,
+    "reference": 619
+  },
+  {
+    "file": "src/pages/organizationadmin/StockTransfersPage.tsx",
+    "state": "different",
+    "target": 177,
+    "reference": 179
+  },
+  {
+    "file": "src/pages/organizationadmin/SubscriptionCheckoutPage.tsx",
+    "state": "different",
+    "target": 606,
+    "reference": 623
+  },
+  {
+    "file": "src/pages/organizationadmin/SubscriptionsPage.tsx",
+    "state": "different",
+    "target": 1005,
+    "reference": 1007
+  },
+  {
+    "file": "src/pages/organizationadmin/SuppliersPage.tsx",
+    "state": "different",
+    "target": 913,
+    "reference": 1054
+  },
+  {
+    "file": "src/pages/organizationadmin/SystemUsagePage.tsx",
+    "state": "different",
+    "target": 168,
+    "reference": 169
+  },
+  {
+    "file": "src/pages/organizationadmin/WebsiteOrdersPage.tsx",
+    "state": "different",
+    "target": 511,
+    "reference": 698
+  },
+  {
+    "file": "src/pages/organizationadmin/WooCommerceOrdersPage.tsx",
+    "state": "different",
+    "target": 851,
+    "reference": 852
+  },
+  {
+    "file": "src/pages/organizationadmin/WooCommercePage.tsx",
+    "state": "different",
+    "target": 1499,
+    "reference": 1499
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/AccountingGuidePage.tsx",
+    "state": "different",
+    "target": 18,
+    "reference": 31
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/AccountingQuickEntry.tsx",
+    "state": "different",
+    "target": 121,
+    "reference": 121
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/AccountingReportsPage.tsx",
+    "state": "different",
+    "target": 281,
+    "reference": 281
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/AccountingSetupPage.tsx",
+    "state": "different",
+    "target": 130,
+    "reference": 133
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/AccountingTransactionsPage.tsx",
+    "state": "different",
+    "target": 175,
+    "reference": 177
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/ProfitLossReview.tsx",
+    "state": "different",
+    "target": 447,
+    "reference": 443
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/accountingGuideContent.ts",
+    "state": "reference-only",
+    "lines": 145
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/profitLossContent.ts",
+    "state": "different",
+    "target": 680,
+    "reference": 680
+  },
+  {
+    "file": "src/pages/organizationadmin/accounting/shared.ts",
+    "state": "different",
+    "target": 19,
+    "reference": 19
+  },
+  {
+    "file": "src/pages/organizationadmin/tradein/TradeInLayout.tsx",
+    "state": "different",
+    "target": 78,
+    "reference": 79
+  },
+  {
+    "file": "src/pages/organizationadmin/tradein/TradeInRulesPage.tsx",
+    "state": "different",
+    "target": 129,
+    "reference": 130
+  },
+  {
+    "file": "src/pages/organizationadmin/tradein/TradeInsListPage.tsx",
+    "state": "different",
+    "target": 424,
+    "reference": 425
+  },
+  {
+    "file": "src/pages/organizationadmin/websitecms/CmsSettingsPage.tsx",
+    "state": "different",
+    "target": 400,
+    "reference": 409
+  },
+  {
+    "file": "src/pages/organizationadmin/websitecms/PayHereGatewayCard.tsx",
+    "state": "reference-only",
+    "lines": 129
+  },
+  {
+    "file": "src/pages/organizationadmin/websitecms/StorefrontKeysPage.tsx",
+    "state": "reference-only",
+    "lines": 160
+  },
+  {
+    "file": "src/pages/organizationadmin/websitecms/StorefrontSettingsCard.tsx",
+    "state": "reference-only",
+    "lines": 145
+  },
+  {
+    "file": "src/pages/organizationadmin/websitecms/WebsiteCmsLayout.tsx",
+    "state": "different",
+    "target": 108,
+    "reference": 83
+  },
+  {
+    "file": "src/pages/platformcontroladmin/PlatformRoleManagementPage.tsx",
+    "state": "different",
+    "target": 643,
+    "reference": 633
+  },
+  {
+    "file": "src/pages/public/PublicBillPage.tsx",
+    "state": "different",
+    "target": 326,
+    "reference": 325
+  },
+  {
+    "file": "src/pages/supplier/SupplierDashboard.tsx",
+    "state": "different",
+    "target": 234,
+    "reference": 236
+  },
+  {
+    "file": "src/pages/supplier/SupplierLogin.tsx",
+    "state": "different",
+    "target": 137,
+    "reference": 137
+  },
+  {
+    "file": "src/pages/supplier/SupplierPayments.tsx",
+    "state": "different",
+    "target": 300,
+    "reference": 300
+  },
+  {
+    "file": "src/pages/supplier/SupplierProfile.tsx",
+    "state": "different",
+    "target": 325,
+    "reference": 325
+  },
+  {
+    "file": "src/pages/supplier/SupplierPurchaseOrders.tsx",
+    "state": "different",
+    "target": 204,
+    "reference": 204
+  },
+  {
+    "file": "src/pages/supplier/SupplierRegister.tsx",
+    "state": "different",
+    "target": 474,
+    "reference": 469
+  },
+  {
+    "file": "src/routes/AuthRedirect.tsx",
+    "state": "different",
+    "target": 67,
+    "reference": 63
+  },
+  {
+    "file": "src/routes/ProtectedRouteRedux.tsx",
+    "state": "different",
+    "target": 216,
+    "reference": 214
+  },
+  {
+    "file": "src/routes/Router.tsx",
+    "state": "different",
+    "target": 783,
+    "reference": 1064
+  },
+  {
+    "file": "src/routes/SupplierProtectedRoute.tsx",
+    "state": "different",
+    "target": 19,
+    "reference": 19
+  },
+  {
+    "file": "src/services/facebookLeadsService.ts",
+    "state": "different",
+    "target": 350,
+    "reference": 635
+  },
+  {
+    "file": "src/services/leadFormsService.ts",
+    "state": "different",
+    "target": 149,
+    "reference": 210
+  },
+  {
+    "file": "src/store/authSlice.ts",
+    "state": "different",
+    "target": 568,
+    "reference": 567
+  },
+  {
+    "file": "src/store/organizationSlice.ts",
+    "state": "different",
+    "target": 114,
+    "reference": 114
+  },
+  {
+    "file": "src/store/selectors.ts",
+    "state": "different",
+    "target": 213,
+    "reference": 215
+  },
+  {
+    "file": "src/store/supplierAuthSlice.ts",
+    "state": "different",
+    "target": 303,
+    "reference": 304
+  },
+  {
+    "file": "src/store/types.ts",
+    "state": "different",
+    "target": 563,
+    "reference": 567
+  },
+  {
+    "file": "src/types/calendar.types.ts",
+    "state": "reference-only",
+    "lines": 189
+  },
+  {
+    "file": "src/types/facebook-sdk.d.ts",
+    "state": "reference-only",
+    "lines": 11
+  },
+  {
+    "file": "src/types/jobsheet.types.ts",
+    "state": "different",
+    "target": 189,
+    "reference": 190
+  },
+  {
+    "file": "src/types/location.types.ts",
+    "state": "different",
+    "target": 119,
+    "reference": 140
+  },
+  {
+    "file": "src/types/notification.config.ts",
+    "state": "different",
+    "target": 435,
+    "reference": 420
+  },
+  {
+    "file": "src/types/organization.types.ts",
+    "state": "different",
+    "target": 139,
+    "reference": 146
+  },
+  {
+    "file": "src/types/reports.types.ts",
+    "state": "different",
+    "target": 113,
+    "reference": 144
+  },
+  {
+    "file": "src/types/sales.types.ts",
+    "state": "different",
+    "target": 191,
+    "reference": 197
+  },
+  {
+    "file": "src/types/shop.types.ts",
+    "state": "different",
+    "target": 105,
+    "reference": 108
+  },
+  {
+    "file": "src/types/staff.types.ts",
+    "state": "different",
+    "target": 142,
+    "reference": 144
+  },
+  {
+    "file": "src/types/stockTransfer.types.ts",
+    "state": "different",
+    "target": 102,
+    "reference": 95
+  },
+  {
+    "file": "src/types/subscription.types.ts",
+    "state": "different",
+    "target": 222,
+    "reference": 227
+  },
+  {
+    "file": "src/utils/barcodeKeyboard.ts",
+    "state": "reference-only",
+    "lines": 5
+  },
+  {
+    "file": "src/utils/cashDenominations.ts",
+    "state": "different",
+    "target": 2,
+    "reference": 16
+  },
+  {
+    "file": "src/utils/courierLabel.ts",
+    "state": "different",
+    "target": 45,
+    "reference": 45
+  },
+  {
+    "file": "src/utils/courierLineDiscount.ts",
+    "state": "reference-only",
+    "lines": 6
+  },
+  {
+    "file": "src/utils/currency.ts",
+    "state": "different",
+    "target": 52,
+    "reference": 26
+  },
+  {
+    "file": "src/utils/dateUtils.ts",
+    "state": "different",
+    "target": 53,
+    "reference": 96
+  },
+  {
+    "file": "src/utils/imei.ts",
+    "state": "reference-only",
+    "lines": 27
+  },
+  {
+    "file": "src/utils/industryFeatures.ts",
+    "state": "different",
+    "target": 52,
+    "reference": 25
+  },
+  {
+    "file": "src/utils/installmentPlanPrint.ts",
+    "state": "reference-only",
+    "lines": 116
+  },
+  {
+    "file": "src/utils/leadOrderPrefill.ts",
+    "state": "reference-only",
+    "lines": 113
+  },
+  {
+    "file": "src/utils/nameSearch.ts",
+    "state": "reference-only",
+    "lines": 9
+  },
+  {
+    "file": "src/utils/pastSalesCsvTemplate.ts",
+    "state": "reference-only",
+    "lines": 26
+  },
+  {
+    "file": "src/utils/phone.ts",
+    "state": "different",
+    "target": 87,
+    "reference": 91
+  },
+  {
+    "file": "src/utils/pilotDemand.ts",
+    "state": "reference-only",
+    "lines": 20
+  },
+  {
+    "file": "src/utils/productListFilters.ts",
+    "state": "different",
+    "target": 66,
+    "reference": 90
+  },
+  {
+    "file": "src/utils/qty.ts",
+    "state": "different",
+    "target": 158,
+    "reference": 179
+  },
+  {
+    "file": "src/utils/regional.ts",
+    "state": "reference-only",
+    "lines": 43
+  },
+  {
+    "file": "src/utils/regionalDate.ts",
+    "state": "reference-only",
+    "lines": 27
+  },
+  {
+    "file": "src/utils/regionalRuntime.ts",
+    "state": "reference-only",
+    "lines": 8
+  },
+  {
+    "file": "src/utils/saleRefundValue.ts",
+    "state": "reference-only",
+    "lines": 54
+  },
+  {
+    "file": "src/utils/shipmentInitialProducts.ts",
+    "state": "reference-only",
+    "lines": 32
+  },
+  {
+    "file": "src/utils/stockTransferBillHtml.ts",
+    "state": "different",
+    "target": 204,
+    "reference": 206
+  },
+  {
+    "file": "src/utils/taxPolicy.ts",
+    "state": "reference-only",
+    "lines": 12
+  },
+  {
+    "file": "src/utils/variantCombinations.ts",
+    "state": "reference-only",
+    "lines": 14
+  },
+  {
+    "file": "src/utils/warrantyClaimStatus.ts",
+    "state": "different",
+    "target": 59,
+    "reference": 59
+  }
+]

@@ -73,7 +73,7 @@ export default function ProcessReturnModal({
     };
     fetchOrders();
   }, [formData.supplierReturnData?.supplierId]);
-  
+
   useEffect(() => {
     if (isOpen && returnItem) {
       // Set default resolution type based on return category and source type
@@ -333,7 +333,7 @@ export default function ProcessReturnModal({
                       </option>
                       {purchaseOrderOptions.map(order => (
                         <option key={order.id} value={order.id}>
-                          {order.orderNumber}   {order.status}
+                          {order.poNumber}   {order.status}
                         </option>
                       ))}
                     </select>

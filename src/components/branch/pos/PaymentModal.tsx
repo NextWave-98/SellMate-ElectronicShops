@@ -1,4 +1,9 @@
+import usePosTax from '@/hooks/usePosTax';
+import { calculateDocumentTax } from '@/utils/taxPolicy';
+import { getCurrencyCode } from '@/utils/regionalRuntime';
 /* eslint-disable react-hooks/exhaustive-deps */
+import { formatMoneyAmount } from '@/utils/currency';
+import { useAccountingMethods } from '@/hooks/useAccountingMethods';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -25,6 +30,11 @@ import AddCustomerModal from '../../superadmin/customers/AddCustomerModal';
 import { formatCurrency } from '../../../utils/currency';
 import { useAuth } from '../../../context/AuthContext';
 import useBusinessProfile from '../../../hooks/useBusinessProfile';
+import {
+  IMEI_VALIDATION_MESSAGE,
+  isImeiAcceptable,
+  normalizeImeiInput,
+} from '../../../utils/imei';
 
 export interface DeviceInfo {
   id?: string;
@@ -45,18 +55,22 @@ export interface OrderData {
   devices: DeviceInfo[]; // Changed from single device to array
   items: CartItem[];
   payment: {
-    method: 'cash' | 'card';
+    method: PaymentMethod;
     totalAmount: number;
     cashReceived?: number;
     change?: number;
     cardNumber?: string;
   };
   paymentMethod: 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'MOBILE_PAYMENT' | 'MOBILE_MONEY' | 'KOKO' | 'MINTPAY' | 'PAYZY' | 'COD' | 'CHECK' | 'OTHER';
+  accountingMethod?: string;
   reference?: string;
   notes?: string;
   discount?: number;
   discountType?: 'FIXED' | 'PERCENTAGE';
   discountReason?: string;
+  taxMode?: 'NONE' | 'INCLUSIVE' | 'EXCLUSIVE';
+  taxRate?: number;
+  expectedTotal?: number;
   timestamp: string;
   paidAmount?: number;
   remainingBalance?: number;
@@ -182,22 +196,22 @@ const paymentMethods = [
 const formatPhoneForApi = (phone: string): string => {
   // Remove all non-digit characters
   const digits = phone.replace(/\D/g, '');
-  
+
   // If starts with 0, replace with +94
   if (digits.startsWith('0')) {
     return '+94' + digits.substring(1);
   }
-  
+
   // If already has country code
   if (digits.startsWith('94')) {
     return '+' + digits;
   }
-  
+
   // If it's just the number without 0, add +94
   if (digits.length === 9) {
     return '+94' + digits;
   }
-  
+
   // Return as is if already formatted
   return phone;
 };
@@ -215,6 +229,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const { searchCustomers, createCustomer } = useCustomer();
   const { getCustomerDevices } = useDevice();
   const { user } = useAuth();
+  const posTax = usePosTax();
   const { hasCourierAccess } = usePermissions();
   const canUseCourier = hasCourierAccess();
   const { businessData, loadBusinessProfile } = useBusinessProfile();
@@ -222,12 +237,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const orgDefaultDiscountType =
     businessData?.posDefaultDiscountType ?? ('FIXED' as const);
   const orgDefaultDiscountValue = Number(businessData?.posDefaultDiscountValue ?? 0);
-  const { 
-    courierServices, 
+  const {
+
     businessPreferences,
-    fetchCourierServices, 
+    fetchCourierServices,
     fetchBusinessCourierPreferences,
-    calculateRateViaAPI 
+    calculateRateViaAPI
   } = useCourier();
 
   // Step management
@@ -241,7 +256,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
   const [customerErrors, setCustomerErrors] = useState<{ name?: string; phone?: string }>({});
-  
+
   // Courier details
   const [courierEnabled, setCourierEnabled] = useState<boolean>(false);
   const [selectedCourier, setSelectedCourier] = useState<string>('');
@@ -254,7 +269,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const [estimatedShippingCost, setEstimatedShippingCost] = useState<number>(0);
   const [calculatingRate, setCalculatingRate] = useState<boolean>(false);
   const [shipmentWeight, setShipmentWeight] = useState<number>(1);
-  
+
   // Customer search
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchResults, setSearchResults] = useState<Customer[]>([]);
@@ -271,8 +286,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const [deviceModel, setDeviceModel] = useState<string>('');
   const [deviceSerial, setDeviceSerial] = useState<string>('');
   const [deviceIMEI, setDeviceIMEI] = useState<string>('');
-  const [deviceErrors, setDeviceErrors] = useState<{ brand?: string; model?: string }>({});
-  
+  const [deviceErrors, setDeviceErrors] = useState<{ brand?: string; model?: string; imei?: string }>({});
+
   // Device selection from existing customer devices
   const [customerDevices, setCustomerDevices] = useState<Device[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
@@ -281,6 +296,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
   // Payment details
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [accountingMethod, setAccountingMethod] = useState('');
+  const customMethods = useAccountingMethods(isOpen).filter((method) => !method.builtin);
   const [isProcessing, setIsProcessing] = useState(false);
   const [cashReceived, setCashReceived] = useState<string>('');
   const [cardNumber, setCardNumber] = useState<string>('');
@@ -305,7 +322,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
           // Format phone number for API call
           const formattedPhone = formatPhoneForApi(searchQuery);
           console.log('Searching with:', formattedPhone); // Debug log
-          
+
           const response = await searchCustomers(formattedPhone, 10);
           console.log('Search response:', response); // Debug log
 
@@ -376,7 +393,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   useEffect(() => {
     if (selectedCustomer && courierEnabled) {
       setRecipientName(selectedCustomer.name || customerName);
-      setRecipientPhone(selectedCustomer.contactNumber || customerPhone);
+      setRecipientPhone(selectedCustomer.phone || customerPhone);
       setRecipientAddress(selectedCustomer.address || '');
     }
   }, [selectedCustomer, courierEnabled, customerName, customerPhone]);
@@ -416,7 +433,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       setSearchResults([]);
       setSelectedCustomer(null);
       setShowDropdown(false);
-      
+
       // Auto-fill device details from suggested device (from product)
       if (suggestedDevice) {
         setDeviceType(suggestedDevice.deviceType);
@@ -427,11 +444,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
         setDeviceBrand('');
         setDeviceModel('');
       }
-      
+
       setDeviceSerial('');
       setDeviceIMEI('');
       setDeviceErrors({});
       setSelectedPaymentMethod(null);
+      setAccountingMethod('');
       setCashReceived('');
       setCardNumber('');
       setPartialAmountInput('');
@@ -557,7 +575,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
   // Validate device details
   const validateDeviceDetails = () => {
-    const errors: { brand?: string; model?: string } = {};
+    const errors: { brand?: string; model?: string; imei?: string } = {};
 
     if (!deviceBrand.trim()) {
       errors.brand = 'Device brand is required';
@@ -565,6 +583,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
     if (!deviceModel.trim()) {
       errors.model = 'Device model is required';
+    }
+
+    if (!isImeiAcceptable(deviceIMEI)) {
+      errors.imei = IMEI_VALIDATION_MESSAGE;
+      toast.error(IMEI_VALIDATION_MESSAGE);
     }
 
     setDeviceErrors(errors);
@@ -578,14 +601,14 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       const response = await getCustomerDevices(customerId);
       const devices = (response?.data as Device[]) || [];
       setCustomerDevices(devices);
-      
+
       // Check if any existing devices match the suggested device
       if (suggestedDevice && devices.length > 0) {
         const matchingDevices = devices.filter(
           d => d.brand.toLowerCase() === suggestedDevice.brand.toLowerCase() &&
                d.model.toLowerCase() === suggestedDevice.model.toLowerCase()
         );
-        
+
         if (matchingDevices.length > 0) {
           setShowDeviceOptions(true);
         }
@@ -649,7 +672,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
     try {
       setCalculatingRate(true);
-      
+
       const response = await calculateRateViaAPI(user.businessId, selectedCourier, {
         originCity: 'Colombo', // Default or get from branch settings
         destinationCity: recipientCity,
@@ -660,7 +683,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
       if (response?.success && response?.data?.shippingCost) {
         setEstimatedShippingCost(response.data.shippingCost);
-        toast.success(`Estimated shipping cost: Rs. ${response.data.shippingCost.toFixed(2)}`);
+        toast.success(`Estimated shipping cost: ${getCurrencyCode()} ${formatMoneyAmount(response.data.shippingCost)}`);
       } else {
         toast.error('Failed to calculate shipping rate');
       }
@@ -678,12 +701,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       toast.error('Please enter a valid device count (1-10)');
       return;
     }
-    
+
     // If customer is selected, fetch their devices
     if (selectedCustomer?.id) {
       await fetchCustomerDevices(selectedCustomer.id);
     }
-    
+
     setCurrentDeviceIndex(0);
     setCollectedDevices([]);
     setCurrentStep('device_details');
@@ -801,6 +824,21 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
     const isCOD = selectedPaymentMethod === 'COD';
     const productTotal = calculateDiscountedTotal();
 
+    // Client-side advance limit guard when this sale leaves an outstanding balance.
+    if (
+      partialRemainingBalance > 0.009 &&
+      selectedCustomer?.id &&
+      selectedCustomer.remainingAdvance != null &&
+      partialRemainingBalance > selectedCustomer.remainingAdvance + 0.009
+    ) {
+      toast.error(
+        `Customer advance limit exceeded. Remaining capacity ${getCurrencyCode()} ${formatMoneyAmount(Number(
+          selectedCustomer.remainingAdvance,
+        ))} (this sale due ${getCurrencyCode()} ${formatMoneyAmount(partialRemainingBalance)}).`,
+      );
+      return;
+    }
+
     // Construct complete order data
     const orderData: OrderData = {
       customer: {
@@ -841,9 +879,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
         })
       },
       paymentMethod: mappedPaymentMethod,
+      accountingMethod: ['card', 'MOBILE_MONEY'].includes(selectedPaymentMethod) ? accountingMethod || undefined : undefined,
       reference,
       notes: `POS Sale - ${customerName}`,
       discount: calculateDiscountAmount(),
+      taxMode: posTax.mode, taxRate: posTax.rate, expectedTotal: calculateDiscountedTotal(),
       discountType: discountType,
       discountReason: discountReason || undefined,
       paidAmount: effectivePaidAmount,
@@ -884,7 +924,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
       // Check if payment was successful
       if (response?.data?.status) {
-     
+
 
         // Close modal and reset state
         handleClose();
@@ -913,11 +953,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
   const calculateDiscountedTotal = () => {
     const discountValue = parseFloat(discountAmount) || 0;
-    if (discountType === 'PERCENTAGE') {
-      return total - (total * discountValue / 100);
-    } else {
-      return Math.max(0, total - discountValue);
-    }
+    const reduction = Math.min(total, Math.max(0, discountType === 'PERCENTAGE' ? total * discountValue / 100 : discountValue));
+    return posTax.mode ? calculateDocumentTax(total, reduction, posTax.mode, posTax.rate).total : Math.max(0, total - reduction);
   };
 
   const calculateDiscountAmount = () => {
@@ -957,7 +994,6 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-gradient-to-br from-orange-400/20 via-purple-500/20 to-pink-500/20 backdrop-blur-md transition-opacity"
-        onClick={handleClose}
       ></div>
 
       {/* Modal */}
@@ -1364,7 +1400,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                           </p>
                         </div>
                       </div>
-                      
+
                       <div className="space-y-2">
                         {customerDevices.map((device) => (
                           <button
@@ -1401,7 +1437,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                             </div>
                           </button>
                         ))}
-                        
+
                         <button
                           type="button"
                           onClick={() => {
@@ -1509,10 +1545,18 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                         <input
                           type="text"
                           value={deviceIMEI}
-                          onChange={(e) => setDeviceIMEI(e.target.value)}
-                          placeholder="15-digit IMEI number"
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                          onChange={(e) => setDeviceIMEI(normalizeImeiInput(e.target.value))}
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={15}
+                          placeholder="15-digit IMEI, or leave blank"
+                          className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent ${
+                            deviceErrors.imei ? 'border-red-400' : 'border-gray-300'
+                          }`}
                         />
+                        {deviceErrors.imei && (
+                          <p className="mt-1 text-xs text-red-600">{deviceErrors.imei}</p>
+                        )}
                       </div>
                     )}
 
@@ -1530,7 +1574,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
             {/* STEP 2: Courier Details */}
             {currentStep === 'courier_details' && (
               <div className="space-y-6">
-                {/* Courier Option Toggle — hidden when org has no courier module */}
+                {/* Courier Option Toggle  hidden when org has no courier module */}
                 {canUseCourier && (
                 <div className="bg-orange-50 rounded-lg p-4 border border-orange-200">
                   <div className="flex items-start gap-3">
@@ -1808,8 +1852,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                           Discount ({discountType === 'PERCENTAGE' ? `${discountAmount}%` : `${formatCurrency(parseFloat(discountAmount))}`})
                         </span>
                         <span className="text-sm text-red-600">
-                          -{formatCurrency(discountType === 'PERCENTAGE' 
-                            ? (total * parseFloat(discountAmount) / 100) 
+                          -{formatCurrency(discountType === 'PERCENTAGE'
+                            ? (total * parseFloat(discountAmount) / 100)
                             : parseFloat(discountAmount))}
                         </span>
                       </div>
@@ -1825,7 +1869,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                 {!staffDiscountHidden ? (
                 <div className="bg-orange-50 rounded-lg p-4 border border-orange-200 mb-6">
                   <h4 className="text-md font-semibold text-gray-900 mb-3">Apply Discount (Optional)</h4>
-                  
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -1837,11 +1881,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400 focus:border-transparent"
                         disabled={isProcessing}
                       >
-                        <option value="FIXED">Fixed Amount (LKR)</option>
+                        <option value="FIXED">Fixed Amount ({getCurrencyCode()})</option>
                         <option value="PERCENTAGE">Percentage (%)</option>
                       </select>
                     </div>
-                    
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         Discount Amount {discountType === 'PERCENTAGE' ? '(%)' : '($)'}
@@ -1859,7 +1903,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                       />
                     </div>
                   </div>
-                  
+
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">
                       Reason (Optional)
@@ -1920,6 +1964,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                     })}
                   </div>
 
+                  {customMethods.length > 0 && (selectedPaymentMethod === 'card' || selectedPaymentMethod === 'MOBILE_MONEY') && <label className="mb-4 grid gap-1 text-sm font-medium">
+                    Payment mapping
+                    <select className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2" value={accountingMethod} onChange={(event) => setAccountingMethod(event.target.value)}>
+                      <option value="">Use the default account</option>{customMethods.map((method) => <option key={method.code} value={method.code}>{method.name}</option>)}
+                    </select>
+                  </label>}
                   {/* Payment Method Specific Inputs */}
                   {selectedPaymentMethod === 'cash' && (
                     <div className="bg-green-50 rounded-lg p-4 border border-green-200 mb-4">
@@ -2111,7 +2161,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                           value={partialAmountInput}
                           onChange={(e) => setPartialAmountInput(e.target.value)}
                           placeholder={`Full: ${formatCurrency(discountedTotalForPartial)}`}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-lg font-semibold"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-orange/30 focus:border-transparent text-lg font-semibold"
                           disabled={isProcessing}
                         />
                       </div>
