@@ -1,3 +1,4 @@
+import { businessRoutes } from './businessRoutes';
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import SuperadminLayout from '../layouts/superadmin/SuperadminLayout';
@@ -122,6 +123,34 @@ const AccountingBankReconPage = lazy(() => import('../pages/organizationadmin/ac
 const LeaveManagementPage = lazy(() => import('../pages/organizationadmin/LeaveManagementPage'));
 const StaffLeavePage = lazy(() => import('../pages/branch/StaffLeavePage'));
 
+const SalesPage = lazy(() => import('../pages/organizationadmin/SalesPage'));
+const ReportsPage = lazy(() => import('../pages/organizationadmin/ReportsPage'));
+const AddonRequestsPage = lazy(() => import('../pages/admin/AddonRequestsPage'));
+const PublicBillPage = lazy(() => import('../pages/public/PublicBillPage'));
+const ReturnsPage = lazy(() => import('../pages/organizationadmin/ReturnsPage'));
+const POSPage = lazy(() => import('../pages/branch/POSPage'));
+const QuickPOSPage = lazy(() => import('../pages/branch/QuickPOSPage'));
+const CustomerDisplayPage = lazy(() => import('../pages/branch/CustomerDisplayPage'));
+const BranchAddonRequestsPage = lazy(() => import('../pages/branch/AddonRequestsPage'));
+const BranchSalesPage = lazy(() => import('../pages/branch/BranchSalesPage'));
+const BranchSaleJobsPage = lazy(() => import('../pages/branch/SaleJobsPage'));
+const BranchReturnsPage = lazy(() => import('../pages/branch/ReturnsPage'));
+const InstallmentsPage = lazy(() => import('../pages/branch/InstallmentsPage'));
+const CreateInstallmentPlanPage = lazy(() => import('../pages/branch/CreateInstallmentPlanPage'));
+const InstallmentDetailPage = lazy(() => import('../pages/branch/InstallmentDetailPage'));
+const EditInstallmentPlanPage = lazy(() => import('../pages/branch/EditInstallmentPlanPage'));
+const EditCustomerFinancialDetailsPage = lazy(() => import('../pages/branch/EditCustomerFinancialDetailsPage'));
+const AddCustomerFinancialDetailsPage = lazy(() => import('../pages/branch/AddCustomerFinancialDetailsPage'));
+const AdvancePaymentsPage = lazy(() => import('../pages/branch/AdvancePaymentsPage'));
+const OrgAdvancePaymentsPage = lazy(() => import('../pages/organizationadmin/AdvancePaymentsPage'));
+const CashDrawerPage = lazy(() => import('../pages/branch/CashDrawerPage'));
+const CashDrawerOverviewPage = lazy(() => import('../pages/organizationadmin/CashDrawerOverviewPage'));
+const DiscountsPage = lazy(() => import('../pages/organizationadmin/DiscountsPage'));
+const FreeOffersPage = lazy(() => import('../pages/organizationadmin/FreeOffersPage'));
+const POSSettingsPage = lazy(() => import('../pages/organizationadmin/POSSettingsPage'));
+import AllOrdersPage from '@/pages/organizationadmin/AllOrdersPage';
+import BranchAllOrdersPage from '@/pages/branch/BranchAllOrdersPage';
+
 const AppRouter = () => (
   <Suspense
     fallback={
@@ -174,6 +203,7 @@ const AppRouter = () => (
         <Route index element={<Navigate to="/superadmin/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         {serviceRoutes()}
+        {businessRoutes()}
         <Route path="system-usage" element={<SystemUsagePage />} />
 
         <Route path="shops/management" element={
@@ -408,7 +438,89 @@ const AppRouter = () => (
 
         <Route path="subscription/checkout" element={<SubscriptionCheckoutPage />} />
         <Route path="settings" element={<div className="p-6 bg-white rounded-lg shadow-sm border border-gray-200"><h2 className="text-2xl font-bold text-gray-900">Settings - Coming Soon</h2></div>} />
-      </Route>
+
+<Route path="quick-pos" element={
+          <PermissionRoute permission={PERMISSIONS.SALES_CREATE}>
+            <QuickPOSPage />
+          </PermissionRoute>
+        } />
+<Route path="cash-drawer" element={
+          <PermissionRoute permission={PERMISSIONS.SALES_READ}>
+            <CashDrawerOverviewPage />
+          </PermissionRoute>
+        } />
+<Route path="sales/monitor" element={
+          <PermissionRoute module="sales">
+            <SalesPage />
+          </PermissionRoute>
+        } />
+<Route path="orders/monitor" element={
+          <PermissionRoute module="sales">
+            <AllOrdersPage />
+          </PermissionRoute>
+        } />
+<Route path="sales" element={
+          <PermissionRoute module="sales">
+            <SalesPage />
+          </PermissionRoute>
+        } />
+<Route path="advance-payments" element={
+          <PermissionRoute module="sales">
+            <OrgAdvancePaymentsPage />
+          </PermissionRoute>
+        } />
+<Route path="sale-jobs/monitor" element={
+          <PermissionRoute module="salejobs">
+            <BranchSaleJobsPage />
+          </PermissionRoute>
+        } />
+<Route path="installments" element={
+          <PermissionRoute module="installments">
+            <InstallmentsPage />
+          </PermissionRoute>
+        } />
+<Route path="installments/create" element={
+          <PermissionRoute module="installments">
+            <CreateInstallmentPlanPage />
+          </PermissionRoute>
+        } />
+<Route path="installments/:id" element={
+          <PermissionRoute module="installments">
+            <InstallmentDetailPage />
+          </PermissionRoute>
+        } />
+<Route path="installments/:id/edit" element={
+          <PermissionRoute module="installments">
+            <EditInstallmentPlanPage />
+          </PermissionRoute>
+        } />
+<Route path="addon-requests" element={
+          <PermissionRoute permission={PERMISSIONS.PRODUCTS_READ}>
+            <AddonRequestsPage />
+          </PermissionRoute>
+        } />
+<Route path="reports" element={
+          <PermissionRoute permissions={[PERMISSIONS.REPORTS_VIEW, PERMISSIONS.REPORTS_EXPORT]}>
+            <ReportsPage />
+          </PermissionRoute>
+        } />
+<Route path="returns" element={
+          <PermissionRoute module="productreturns">
+            <ReturnsPage />
+          </PermissionRoute>
+        } />
+<Route path="discounts" element={
+          <PermissionRoute module="products">
+            <DiscountsPage />
+          </PermissionRoute>
+        } />
+<Route path="free-offers" element={
+          <PermissionRoute module="products">
+            <FreeOffersPage />
+          </PermissionRoute>
+        } />
+<Route path="pos/settings" element={<PermissionRoute permission={PERMISSIONS.SALES_CREATE}><POSSettingsPage /></PermissionRoute>} />
+</Route>
 
       <Route
         path="/platform"
@@ -442,6 +554,7 @@ const AppRouter = () => (
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<BranchDashboardPage />} />
         {serviceRoutes()}
+        {businessRoutes(true)}
         <Route path="system-usage" element={<SystemUsagePage />} />
 
         <Route path="products" element={
@@ -582,10 +695,88 @@ const AppRouter = () => (
         </Route>
         <Route path="profile" element={<ProfilePage />} />
         <Route path="settings" element={<div className="p-6 bg-white rounded-lg shadow-sm border border-gray-200"><h2 className="text-2xl font-bold text-gray-900">Settings - Coming Soon</h2></div>} />
-      </Route>
+
+<Route path="pos" element={
+          <PermissionRoute permission={PERMISSIONS.SALES_CREATE}>
+            <POSPage />
+          </PermissionRoute>
+        } />
+<Route path="quick-pos" element={
+          <PermissionRoute permission={PERMISSIONS.SALES_CREATE}>
+            <QuickPOSPage />
+          </PermissionRoute>
+        } />
+<Route path="addon-requests" element={
+          <PermissionRoute permission={PERMISSIONS.PRODUCTS_READ}>
+            <BranchAddonRequestsPage />
+          </PermissionRoute>
+        } />
+<Route path="sales" element={
+          <PermissionRoute module="sales">
+            <BranchSalesPage />
+          </PermissionRoute>
+        } />
+<Route path="advance-payments" element={
+          <PermissionRoute module="sales">
+            <AdvancePaymentsPage />
+          </PermissionRoute>
+        } />
+<Route path="orders" element={
+          <PermissionRoute module="sales">
+            <BranchAllOrdersPage />
+          </PermissionRoute>
+        } />
+<Route path="cash-drawer" element={
+          <PermissionRoute permission={PERMISSIONS.SALES_CREATE}>
+            <CashDrawerPage />
+          </PermissionRoute>
+        } />
+<Route path="customers/:customerId/financial-details/edit" element={
+          <PermissionRoute permission={PERMISSIONS.CUSTOMER_FINANCIALS_UPDATE}>
+            <EditCustomerFinancialDetailsPage />
+          </PermissionRoute>
+        } />
+<Route path="customers/:customerId/financial-details/add" element={
+          <PermissionRoute permission={PERMISSIONS.CUSTOMER_FINANCIALS_CREATE}>
+            <AddCustomerFinancialDetailsPage />
+          </PermissionRoute>
+        } />
+<Route path="sale-jobs" element={
+          <PermissionRoute module="salejobs">
+            <BranchSaleJobsPage />
+          </PermissionRoute>
+        } />
+<Route path="returns" element={
+          <PermissionRoute module="productreturns">
+            <BranchReturnsPage />
+          </PermissionRoute>
+        } />
+<Route path="installments" element={
+          <PermissionRoute permission={PERMISSIONS.INSTALLMENTS_READ}>
+            <InstallmentsPage />
+          </PermissionRoute>
+        } />
+<Route path="installments/create" element={
+          <PermissionRoute permission={PERMISSIONS.INSTALLMENTS_CREATE}>
+            <CreateInstallmentPlanPage />
+          </PermissionRoute>
+        } />
+<Route path="installments/:id" element={
+          <PermissionRoute permission={PERMISSIONS.INSTALLMENTS_READ}>
+            <InstallmentDetailPage />
+          </PermissionRoute>
+        } />
+<Route path="installments/:id/edit" element={
+          <PermissionRoute permission={PERMISSIONS.INSTALLMENTS_UPDATE}>
+            <EditInstallmentPlanPage />
+          </PermissionRoute>
+        } />
+</Route>
 
       <Route path="*" element={<Navigate to="/unauthorized" replace />} />
-    </Routes>
+    <Route path="/bill/:shareToken" element={<PublicBillPage />} />
+<Route path="/pos/customer-display" element={<CustomerDisplayPage />} />
+</Routes>
   </Suspense>
 );
 

@@ -1,18 +1,21 @@
 import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, Clock, Plane, Users, Banknote } from 'lucide-react';
+import { ArrowRight, BookOpen, Clock, Plane, Users, Banknote, ShoppingCart, Package, ClipboardList } from 'lucide-react';
 import { SERVICE_LINKS } from '../../config/serviceNavigation';
 import { useBusinessContext } from '../../context/BusinessContext';
 import { usePermissions } from '../../hooks/usePermissions';
-import { LEAVE_MANAGEMENT_PERMISSIONS } from '../../store/types';
+import { LEAVE_MANAGEMENT_PERMISSIONS, PERMISSIONS } from '../../store/types';
 import { industryAllowsFeature } from '../../utils/industryFeatures';
 
 export default function ServiceDashboardPage() {
   const { branchCode } = useParams();
   const base = branchCode ? `/${branchCode}` : '/superadmin';
   const { industryType } = useBusinessContext();
-  const { canAccessModule, hasAnyPermission } = usePermissions();
+  const { canAccessModule, hasAnyPermission, hasPermission } = usePermissions();
   const operations = SERVICE_LINKS.filter(item => industryAllowsFeature(industryType, item.feature) && canAccessModule(item.module));
   const support = [
+    { label: 'POS & Billing', path: 'quick-pos', module: 'sales', icon: ShoppingCart, description: 'Counter sales, quotations, receipts and payments' },
+    { label: 'Products & Inventory', path: branchCode ? 'products' : 'stock/management', module: 'products', icon: Package, description: 'Parts, consumables, stock levels and item management' },
+    { label: 'Suppliers & Purchasing', path: 'purchase-orders', module: 'purchaseorders', icon: ClipboardList, description: 'Suppliers, purchase orders, receipts and outstanding balances' },
     { label: 'Accounting', path: 'accounting', module: 'accounting', icon: BookOpen, description: 'Accounts, journals, payments and financial reports' },
     { label: 'Attendance', path: 'attendance', module: 'attendance', icon: Clock, description: 'Working hours and attendance records' },
     { label: branchCode ? 'My Leave' : 'Leave Management', path: 'leave', module: 'leave', icon: Plane, description: 'Requests, balances, holidays and leave policies' },
@@ -20,7 +23,9 @@ export default function ServiceDashboardPage() {
       { label: 'Payroll', path: 'payroll', module: 'payroll', icon: Banknote, description: 'Salary runs, deductions and payslips' },
       { label: 'Staff', path: 'staff/management', module: 'users', icon: Users, description: 'Employees, technicians and branch assignments' },
     ] : []),
-  ].filter(item => item.module === 'leave' && !branchCode
+  ].filter(item => item.path === 'quick-pos' ? hasPermission(PERMISSIONS.SALES_CREATE)
+    : item.path === 'purchase-orders' ? hasAnyPermission([PERMISSIONS.PURCHASEORDERS_READ, PERMISSIONS.PURCHASEORDERS_CREATE, PERMISSIONS.SUPPLIERS_READ])
+    : item.module === 'leave' && !branchCode
     ? hasAnyPermission(LEAVE_MANAGEMENT_PERMISSIONS)
     : canAccessModule(item.module));
 
@@ -40,6 +45,6 @@ export default function ServiceDashboardPage() {
       </div>
       {!operations.length && <p className="rounded-xl border p-5 text-sm text-muted-foreground">No operations modules are assigned to your role. Your administrator can update your access.</p>}
     </section>
-    {support.length > 0 && <section aria-labelledby="support-title"><h2 id="support-title" className="mb-4 text-lg font-bold">People & Finance</h2><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{support.map(({ label, path, icon: Icon, description }) => <Link key={path} to={`${base}/${path}`} className="flex gap-4 rounded-xl border bg-card p-5 transition hover:border-blue-300 hover:bg-blue-50/50"><Icon className="mt-1 h-5 w-5 shrink-0 text-blue-600" /><div><h3 className="text-sm font-bold">{label}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p></div></Link>)}</div></section>}
+    {support.length > 0 && <section aria-labelledby="support-title"><h2 id="support-title" className="mb-4 text-lg font-bold">Business Tools, People & Finance</h2><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{support.map(({ label, path, icon: Icon, description }) => <Link key={path} to={`${base}/${path}`} className="flex gap-4 rounded-xl border bg-card p-5 transition hover:border-blue-300 hover:bg-blue-50/50"><Icon className="mt-1 h-5 w-5 shrink-0 text-blue-600" /><div><h3 className="text-sm font-bold">{label}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p></div></Link>)}</div></section>}
   </div>;
 }

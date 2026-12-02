@@ -56,7 +56,7 @@ const BranchSidebar = ({
     };
 
     return allMenuItems.filter(item => {
-      if (item.id === 'suppliers' && supplierOrdersEnabled === false) return false;
+      if (['suppliers', 'purchase-orders', 'creditors', 'goods-receipts'].includes(item.id) && supplierOrdersEnabled === false) return false;
       if (item.id === 'jobsheets' && !industryAllowsFeature(industryType, 'jobsheets')) return false;
       if (item.id === 'parts' && !industryAllowsFeature(industryType, 'parts')) return false;
       // Organization setting, not industry. Defaults to hidden, so `!== true`

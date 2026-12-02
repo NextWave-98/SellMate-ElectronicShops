@@ -11,7 +11,7 @@ export default function BranchAllOrdersPage() {
         <div>
           <h1 className="text-xl sm:text-3xl font-bold text-gray-900">All Orders</h1>
           <p className="text-gray-500 mt-1 text-sm">
-            Unified view of POS sales, courier shipments, and WooCommerce orders
+            POS orders, customer payments, refunds and billing history
           </p>
         </div>
       </div>

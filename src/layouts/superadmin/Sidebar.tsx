@@ -37,6 +37,7 @@ interface BusinessProfile {
 const SECTION_LABELS: Record<string, string> = {
   people:     'People',
   operations: 'Operations',
+  sales: 'POS & Sales',
   inventory:  'Parts & Stock',
   finance: 'Finance',
   courier:    'Courier',
@@ -81,7 +82,7 @@ const useFilteredMenuItems = (items: MenuItem[], orgFeatures?: BusinessProfile |
         if (service && !industryAllowsFeature(industryType, service.feature)) return null;
         if (['stock', 'inventory', 'suppliers', 'goods-receipts', 'transfers'].includes(item.id) && !industryAllowsFeature(industryType, 'inventory')) return null;
         if (item.id === 'staff' && orgFeatures?.staffManagementEnabled === false) return null;
-        if (item.id === 'suppliers' && orgFeatures?.supplierOrdersEnabled === false) return null;
+        if (['suppliers', 'purchase-orders', 'creditors'].includes(item.id) && orgFeatures?.supplierOrdersEnabled === false) return null;
         if (item.id === 'goods-receipts' && orgFeatures?.supplierOrdersEnabled === false) return null;
         if (item.id === 'jobsheets' && !industryAllowsFeature(industryType, 'jobsheets')) return null;
         if (item.id === 'parts' && !industryAllowsFeature(industryType, 'parts')) return null;

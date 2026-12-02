@@ -1,3 +1,4 @@
+import { SERVICE_INTEGRATIONS } from '../../config/integrations';
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useRef } from 'react';
@@ -20,7 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import toast from 'react-hot-toast';
 import { useLocation as useLocationHook } from '../../hooks/useLocation';
-import useCourier, { FARDAR_BULK_STATUS_OPTIONS, isStaffCourierPermissionsLimited } from '../../hooks/useCourier';
+import useCourier, { isStaffCourierPermissionsLimited } from '../../hooks/useCourier';
 import useOrgSales from '../../hooks/useOrgSales';
 import useBranchSales from '../../hooks/useBranchSales';
 import useBranchScope from '../../hooks/useBranchScope';
@@ -35,16 +36,10 @@ const ORDER_STATUS_OPTIONS = [
   { value: 'PENDING_APPROVAL', label: 'Pending Approval' },
   { value: 'PROCESSING', label: 'Processing' },
   { value: 'PACKAGING', label: 'Packaging' },
-  { value: 'WAITING_COURIER_PICKUP', label: 'Waiting Courier Pickup' },
-  { value: 'RELEASED_TO_COURIER', label: 'Released to Courier' },
   { value: 'DELIVERED', label: 'Delivered' },
   { value: 'PENDING_PICKUP', label: 'Pending Pickup' },
   { value: 'PICKED_UP', label: 'Picked Up' },
-  { value: 'IN_TRANSIT', label: 'In Transit' },
-  { value: 'OUT_FOR_DELIVERY', label: 'Out for Delivery' },
   { value: 'ON_HOLD', label: 'On Hold' },
-  { value: 'FAILED_DELIVERY', label: 'Failed Delivery' },
-  { value: 'DELIVERY_FAILED', label: 'Delivery Failed' },
   { value: 'RETURNED', label: 'Returned' },
   { value: 'RETURNED_TO_SENDER', label: 'Returned to Sender' },
   { value: 'RETURN_PENDING', label: 'Return Pending' },
@@ -272,11 +267,11 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
   const { ready: branchReady } = useBranchScope();
   const scopeReady = variant === 'admin' || branchReady;
   const staffOrderActionsBlocked =
-    variant === 'branch' &&
+    SERVICE_INTEGRATIONS.courier && variant === 'branch' &&
     isStaffCourierPermissionsLimited(courierSettings, user?.role?.name);
 
   useEffect(() => {
-    if (variant !== 'branch' || !user?.businessId) return;
+    if (!SERVICE_INTEGRATIONS.courier || variant !== 'branch' || !user?.businessId) return;
     void fetchCourierSettings(user.businessId);
   }, [variant, user?.businessId, fetchCourierSettings]);
   const { getAllLocations } = useLocationHook();
@@ -362,9 +357,9 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
     setLoading(true);
     try {
       const appliedStatus = overrideStatus !== undefined ? overrideStatus : statusFilter;
-      const filters: Record<string, any> = { page, limit };
+      const filters: Record<string, any> = { page, limit, orderType: 'POS' };
       if (search) filters.search = search;
-      if (orderTypeFilter) filters.orderType = orderTypeFilter;
+      filters.orderType = 'POS';
       if (appliedStatus) filters.status = appliedStatus;
       if (fardarStatusFilter) filters.fardarStatus = fardarStatusFilter;
       if (paymentMethodFilter) filters.paymentMethod = paymentMethodFilter;
@@ -710,9 +705,9 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
     setExporting(true);
     try {
       const appliedStatus = activeTab === 'pending' ? 'PENDING' : statusFilter;
-      const baseFilters: Record<string, any> = {};
+      const baseFilters: Record<string, any> = { orderType: 'POS' };
       if (search) baseFilters.search = search;
-      if (orderTypeFilter) baseFilters.orderType = orderTypeFilter;
+      baseFilters.orderType = 'POS';
       if (appliedStatus) baseFilters.status = appliedStatus;
       if (fardarStatusFilter) baseFilters.fardarStatus = fardarStatusFilter;
       if (paymentMethodFilter) baseFilters.paymentMethod = paymentMethodFilter;
@@ -847,7 +842,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
               <div>
                 <p className="text-xs text-slate-500 font-medium">Total Orders</p>
                 <p className="text-xl font-bold text-slate-800">{summary.totalOrders.toLocaleString()}</p>
-                <p className="text-[10px] text-slate-400">{summary.posCount} POS · {summary.shipmentCount} Shipments</p>
+                <p className="text-[10px] text-slate-400">{summary.posCount} POS orders</p>
               </div>
             </div>
           </CardContent>
@@ -1057,15 +1052,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
             )}
 
             {/* Order Type Filter */}
-            <select
-              value={orderTypeFilter}
-              onChange={(e) => handleFilterChange(setOrderTypeFilter)(e.target.value)}
-              className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white min-w-[130px]"
-            >
-              <option value="">All Types</option>
-              <option value="POS">POS Sales</option>
-              <option value="SHIPMENT">Shipments</option>
-            </select>
+
 
             {/* Status Filter (hidden in pending tab since forced) */}
             {activeTab === 'all' && (
@@ -1081,18 +1068,7 @@ export default function AllOrdersTab({ fetchOrders, variant = 'branch', onDelete
               </select>
             )}
 
-            {activeTab === 'all' && (
-              <select
-                value={fardarStatusFilter}
-                onChange={(e) => handleFilterChange(setFardarStatusFilter)(e.target.value)}
-                className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white min-w-[150px]"
-              >
-                <option value="">All Fardar Statuses</option>
-                {FARDAR_BULK_STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            )}
+
 
             {/* Payment Method Filter */}
             <select

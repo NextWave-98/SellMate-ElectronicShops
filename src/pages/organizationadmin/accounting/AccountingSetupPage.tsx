@@ -10,11 +10,12 @@ import { accountKind, selectStyle } from './shared';
 import type { AccountingLocation, AccountingMethod, LedgerAccount } from './shared';
 
 const sourceLabels: Record<string, string> = {
-  PAYMENT: 'All payment sources', JOBSHEET_PAYMENT: 'Service job payment', SUPPLIER_PAYMENT: 'Supplier payment',
+  PAYMENT: 'All payment sources', POS: 'POS sale tender', SALE_PAYMENT: 'Customer collection', SALE_REFUND: 'Sale refund', SALE_INCOME: 'Sale income category', POS_EXPENSE: 'Business expense payment', INSTALLMENT_PAYMENT: 'Installment payment', JOBSHEET_PAYMENT: 'Service job payment', SUPPLIER_PAYMENT: 'Supplier payment',
   QUICK_ENTRY: 'Quick Entry', JOBSHEET_INCOME: 'Service income category', EXPENSE_CATEGORY: 'Expense category', USAGE_CATEGORY: 'Stock usage category',
 };
-const categorySources = ['JOBSHEET_INCOME', 'EXPENSE_CATEGORY', 'USAGE_CATEGORY'];
+const categorySources = ['SALE_INCOME', 'JOBSHEET_INCOME', 'EXPENSE_CATEGORY', 'USAGE_CATEGORY'];
 const categoryOptions: Record<string, string[]> = {
+  SALE_INCOME: ['POS', 'DIRECT', 'PHONE', 'WHOLESALE', 'RETAIL'],
   JOBSHEET_INCOME: ['SERVICE'],
   EXPENSE_CATEGORY: ['TRANSPORT', 'UTILITIES', 'MAINTENANCE', 'SALARIES', 'RENT', 'MARKETING', 'OTHER'],
   USAGE_CATEGORY: ['INTERNAL', 'DAMAGED', 'EXPIRED', 'LOST', 'THEFT', 'WRITE_OFF', 'MANUAL', 'OTHER'],

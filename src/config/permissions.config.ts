@@ -1,3 +1,4 @@
+import { businessMenuPermissions } from './businessNavigation';
 /**
  * Permission Configuration
  * Centralized configuration for sidebar items, routes, and button permissions
@@ -23,6 +24,7 @@ export interface SidebarPermissionConfig {
  * SuperAdmin Sidebar Permission Configuration
  */
 export const SUPERADMIN_SIDEBAR_PERMISSIONS: SidebarPermissionConfig[] = [
+  ...businessMenuPermissions,
   { id: 'website', requiredModule: 'cms' },
   { id: 'dashboard' },
   { id: 'profile' },
@@ -48,7 +50,7 @@ export const SUPERADMIN_SIDEBAR_PERMISSIONS: SidebarPermissionConfig[] = [
   { id: 'inventory', requiredModule: 'inventory' },
   { id: 'suppliers', requiredPermissions: [PERMISSIONS.SUPPLIERS_READ, PERMISSIONS.SUPPLIERS_CREATE, PERMISSIONS.PURCHASEORDERS_READ, PERMISSIONS.PURCHASEORDERS_CREATE], requireAnyPermission: true },
   { id: 'goods-receipts', requiredModule: 'goodsreceipts' },
-  { id: 'transfers', requiredModule: 'inventory' },
+  { id: 'transfers', requiredModule: 'stock-transfers' },
   { id: 'payments', requiredModule: 'payments' },
   { id: 'invoices', requiredModule: 'invoices' },
   { id: 'notifications', requiredModule: 'notifications' },
@@ -61,6 +63,7 @@ export const SUPERADMIN_SIDEBAR_PERMISSIONS: SidebarPermissionConfig[] = [
  * Branch Sidebar Permission Configuration
  */
 export const BRANCH_SIDEBAR_PERMISSIONS: SidebarPermissionConfig[] = [
+  ...businessMenuPermissions,
   { id: 'dashboard' },
   { id: 'profile' },
   { id: 'rental', requiredModule: 'rental' },

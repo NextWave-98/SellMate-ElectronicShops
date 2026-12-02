@@ -14,30 +14,18 @@ export type IndustryFeature =
   | 'inventory' // products / stock / GRN / suppliers (garage spare parts too)
   | 'retail'; // POS / sales / orders
 
-/**
- * Feature → industry matrix.
- * GENERAL orgs get everything (default, all features available).
- *
- * warranty / jobsheets / parts : ELECTRONICS, GARAGE (garage reuses jobsheets & parts)
- * tradein                      : ELECTRONICS only
- * rental                       : VEHICLE_RENTAL only
- * carwash                      : CAR_WASH only
- * garage                       : GARAGE only
- * inventory (products/stock)   : ELECTRONICS, CLOTHING, GARAGE, GENERAL
- * retail (POS/sales/orders)    : ELECTRONICS, CLOTHING, GENERAL
- */
+/** Rental/service verticals share stock, purchasing, POS and workshop tools.
+ * Only dedicated vertical modules are restricted by industry. */
 export function industryAllowsFeature(
   industryType: IndustryType,
   feature: IndustryFeature
 ): boolean {
-  if (feature === 'retail' || feature === 'tradein') return false;
+  if (feature === 'tradein') return false;
+  // Stock, purchasing and counter sales are shared operations for every vertical.
+  if (['retail', 'inventory', 'parts', 'jobsheets', 'warranty'].includes(feature)) return true;
   if (industryType === 'GENERAL') return true;
 
   switch (feature) {
-    case 'jobsheets':
-    case 'parts':
-    case 'warranty':
-      return industryType === 'ELECTRONICS' || industryType === 'GARAGE';
     case 'rental':
       return industryType === 'VEHICLE_RENTAL';
     case 'carwash':
@@ -50,9 +38,6 @@ export function industryAllowsFeature(
       return industryType === 'GARAGE' || industryType === 'VEHICLE_RENTAL';
     case 'accounting':
       return true; // available to every industry
-    case 'inventory':
-      // Garages keep a spare-parts stock and issue it to job sheets
-      return industryType === 'ELECTRONICS' || industryType === 'CLOTHING' || industryType === 'GARAGE';
     default:
       return true;
   }
