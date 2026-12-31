@@ -110,10 +110,11 @@ export default function AccountingSetupPage() {
         <div className="grid gap-3 md:grid-cols-3">
           <AccountingField label="Method name"><Input placeholder="e.g. HNB Transfer" value={method.name} onChange={(event) => setMethod({ ...method, name: event.target.value })} required /></AccountingField>
           <AccountingField label="Method code"><Input placeholder="e.g. HNB_TRANSFER" value={method.code} disabled={editingMethod} onChange={(event) => setMethod({ ...method, code: event.target.value.toUpperCase().replaceAll(' ', '_') })} pattern="[A-Z][A-Z0-9_\-]{0,63}" required /></AccountingField>
-          <AccountingField label="Money received"><select className={selectStyle} value={method.settlementMode} disabled={editingMethod} onChange={(event) => setMethod({ ...method, settlementMode: event.target.value as 'DIRECT' | 'CLEARING' })}>
+          <AccountingField label="Money received"><select className={selectStyle} value={method.settlementMode} onChange={(event) => setMethod({ ...method, settlementMode: event.target.value as 'DIRECT' | 'CLEARING' })}>
             <option value="DIRECT">Direct to bank</option><option value="CLEARING">Provider pays later</option>
           </select></AccountingField>
         </div>
+        {editingMethod && <p className="text-xs text-muted-foreground">Method code stays the same because saved payments use it. You can change the name, money received, and whether it is available for new payments.</p>}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={method.isActive} onChange={(event) => setMethod({ ...method, isActive: event.target.checked })} /> Available for new payments</label>
         <Button type="submit" disabled={busy || !method.code || !method.name.trim()}>Save payment method</Button>
       </form>

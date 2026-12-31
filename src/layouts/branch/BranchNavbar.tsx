@@ -175,6 +175,10 @@ const BranchNavbar = ({
             </button>
           )}
 
+          <div className="flex items-center gap-2 text-xs font-medium text-gray-700">
+            <Link className="rounded px-1.5 py-2 hover:bg-gray-100" to={`/${branchCode}/messaging/staff`}>Staff Inbox</Link>
+            <Link className="rounded px-1.5 py-2 hover:bg-gray-100" to={`/${branchCode}/messaging/customer`}>Customer Inbox</Link>
+          </div>
           <HeaderNotifications
             mode="branch"
             branchCode={branchCode}

@@ -102,6 +102,8 @@ export interface InboxConversation {
   lastMessageTime: string;
   unreadCount: number;
   direction: 'incoming' | 'outgoing';
+  state?: 'open' | 'resolved';
+  assignedTo?: string | null;
 }
 
 export interface InboxMessage {
@@ -122,6 +124,15 @@ export interface InboxMeta {
   replyTemplates: Array<{ keyword: string; reply: string }>;
 }
 
+export interface WhatsAppChannelState {
+  assignedTo: string | null;
+  resolvedAt: string | null;
+  windowEndsAt: string | null;
+}
+
+export interface ApprovedWhatsAppTemplate { name: string; language: string; body: string }
+export type WhatsAppReply = { message: string } | { template: Pick<ApprovedWhatsAppTemplate, 'name' | 'language'>; consentConfirmed: true };
+
 export const whatsappInboxService = {
   getMeta: async (orgId: string) => {
     const res = await inboxRequest<{ data: InboxMeta }>(orgId, '/meta');
@@ -141,16 +152,26 @@ export const whatsappInboxService = {
     return res.data;
   },
 
-  sendManualReply: async (orgId: string, to: string, message: string) => {
+  getState: async (orgId: string, phone: string) => {
+    const res = await inboxRequest<{ data: WhatsAppChannelState }>(orgId, `/state/${encodeURIComponent(phone)}`);
+    return res.data;
+  },
+  updateState: async (orgId: string, phone: string, change: { assignedTo: string | null } | { resolved: boolean }) => {
+    const res = await inboxRequest<{ data: WhatsAppChannelState }>(orgId, `/state/${encodeURIComponent(phone)}`, { method: 'PATCH', body: JSON.stringify(change) });
+    return res.data;
+  },
+  getApprovedTemplates: async (orgId: string) => (await inboxRequest<{ data: ApprovedWhatsAppTemplate[] }>(orgId, '/approved-templates')).data,
+  getAssignees: async (orgId: string, search: string) => (await inboxRequest<{ data: { id: string; name: string }[] }>(orgId, `/assignees?search=${encodeURIComponent(search)}`)).data,
+  sendManualReply: async (orgId: string, to: string, reply: WhatsAppReply, requestId: string) => {
     const res = await inboxRequest<{ data: InboxMessage }>(orgId, '/reply', {
       method: 'POST',
-      body: JSON.stringify({ to, message }),
+      body: JSON.stringify({ to, ...reply, requestId }),
     });
     return res.data;
   },
 
-  markAsRead: (orgId: string, phone: string) =>
-    inboxRequest(orgId, `/read/${encodeURIComponent(phone)}`, { method: 'PATCH' }),
+  markAsRead: (orgId: string, phone: string, messageId: string) =>
+    inboxRequest(orgId, `/read/${encodeURIComponent(phone)}`, { method: 'PATCH', body: JSON.stringify({ messageId }) }),
 };
 
 // ─── WhatsApp auto-agent Orders ──────────────────────────────────────────────

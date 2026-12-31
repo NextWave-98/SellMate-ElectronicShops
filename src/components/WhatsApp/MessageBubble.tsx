@@ -1,6 +1,6 @@
 import React from 'react';
 import { format } from 'date-fns';
-import { Check, AlertTriangle } from 'lucide-react';
+import { Check, CheckCheck, AlertTriangle } from 'lucide-react';
 import type { WhatsAppInboxMessage } from '../../types/whatsapp-inbox';
 import { getModelBadge, getModelBadgeClasses } from '../../utils/aiModelBadge';
 
@@ -58,8 +58,11 @@ const MessageBubble: React.FC<Props> = ({ message }) => {
           <div className="flex items-center justify-end gap-1 mt-1">
             <span className={`text-[10px] ${isFailed ? 'text-red-500' : 'opacity-80'}`}>{time}</span>
             {!isFailed && message.status === 'sent' && (
-              <Check className="h-3 w-3 opacity-80" />
+              <Check aria-label="Sent" className="h-3 w-3 opacity-80" />
             )}
+            {(message.status === 'delivered' || message.status === 'read') && <CheckCheck
+              aria-label={message.status === 'read' ? 'Read' : 'Delivered'}
+              className={`h-3 w-3 ${message.status === 'read' ? 'text-sky-300' : 'opacity-80'}`} />}
           </div>
         </div>
       </div>

@@ -64,7 +64,8 @@ const SupplierPayments = lazy(() => import('../pages/supplier/SupplierPayments')
 const CommunicationSettingsPage = lazy(() => import('../pages/organizationadmin/CommunicationSettingsPage'));
 const WhatsAppSettingsPage = lazy(() => import('../pages/Settings/WhatsAppSettings'));
 const WhatsAppAISettingsPage = lazy(() => import('../pages/Settings/WhatsAppAISettings'));
-const WhatsAppInboxPage = lazy(() => import('../pages/WhatsApp/WhatsAppInbox'));
+const OrganizationInbox = lazy(() => import('../pages/Messaging/OrganizationInbox'));
+const CustomerChat = lazy(() => import('../pages/Messaging/CustomerChat'));
 const FacebookLeadsPage = lazy(() => import('../pages/FacebookLeads/FacebookLeads'));
 const FacebookLeadsSettingsPage = lazy(() => import('../pages/Settings/FacebookLeadsSettings'));
 const LeadFormsPage = lazy(() => import('../pages/FacebookLeads/LeadFormsPage'));
@@ -163,6 +164,7 @@ const AppRouter = () => (
 
         <Route path='/' element={<HomePage />} />
 
+      <Route path="/customer-chat/:businessId" element={<CustomerChat />} />
       <Route path="/login" element={<AuthRedirect><LoginPage /></AuthRedirect>} />
       <Route path="/admin/login" element={<AuthRedirect><AdminLoginPage /></AuthRedirect>} />
       <Route path="/select-branch" element={<BranchSelectPage />} />
@@ -391,11 +393,9 @@ const AppRouter = () => (
             <WhatsAppAISettingsPage />
           </PermissionRoute>
         } />
-        <Route path="communication/whatsapp/inbox" element={
-          <PermissionRoute permissions={[PERMISSIONS.WHATSAPP_VIEW, PERMISSIONS.COMMUNICATION_VIEW]}>
-            <WhatsAppInboxPage />
-          </PermissionRoute>
-        } />
+        <Route path="communication/whatsapp/inbox" element={<Navigate to="/superadmin/messaging/customer?channel=whatsapp" replace />} />
+        <Route path="messaging/customer" element={<OrganizationInbox kind="customer" />} />
+        <Route path="messaging/staff" element={<OrganizationInbox kind="staff" />} />
 
         <Route path="facebook-leads" element={
           <PermissionRoute permissions={[PERMISSIONS.FACEBOOK_LEADS_VIEW, PERMISSIONS.FACEBOOK_LEADS_MANAGE]}>
@@ -553,6 +553,8 @@ const AppRouter = () => (
       >
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<BranchDashboardPage />} />
+        <Route path="messaging/customer" element={<OrganizationInbox kind="customer" />} />
+        <Route path="messaging/staff" element={<OrganizationInbox kind="staff" />} />
         {serviceRoutes()}
         {businessRoutes(true)}
         <Route path="system-usage" element={<SystemUsagePage />} />

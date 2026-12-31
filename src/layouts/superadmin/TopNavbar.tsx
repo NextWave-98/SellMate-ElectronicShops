@@ -175,6 +175,10 @@ export default function TopNavbar({
             <Search className="w-4 h-4" />
           </button>
 
+          <div className="flex items-center gap-2 text-xs font-medium text-gray-700">
+            <Link className="rounded px-1.5 py-2 hover:bg-gray-100" to={`/superadmin/messaging/staff`}>Staff Inbox</Link>
+            <Link className="rounded px-1.5 py-2 hover:bg-gray-100" to={`/superadmin/messaging/customer`}>Customer Inbox</Link>
+          </div>
           <HeaderNotifications
             mode="admin"
             viewAllPath="/superadmin/notifications/dashboard"

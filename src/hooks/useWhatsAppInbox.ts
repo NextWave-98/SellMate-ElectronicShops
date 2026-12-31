@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { whatsappInboxService } from '../services/whatsappService';
 import alert from '../utils/alert';
+import { getAccessToken } from '../utils/tokenStorage';
 import { appendMessageIfNew, normalizePhone } from '../utils/whatsappMessageDedup';
 import {
   loadWhatsAppInboxPrefs,
@@ -100,13 +101,17 @@ export default function useWhatsAppInbox(businessId: string | undefined) {
     const orgId = businessIdRef.current;
     if (!orgId) return;
 
+    selectedPhoneRef.current = phone;
     setSelectedPhone(phone);
+    setMessages([]);
     setLoadingMessages(true);
     try {
       const msgs = await whatsappInboxService.getMessages(orgId, phone);
+      if (selectedPhoneRef.current !== phone) return;
       setMessages(msgs as WhatsAppInboxMessage[]);
 
-      await whatsappInboxService.markAsRead(orgId, phone);
+      const lastIncoming = [...msgs].reverse().find(({ direction }) => direction === 'incoming');
+      if (lastIncoming) await whatsappInboxService.markAsRead(orgId, phone, lastIncoming.id);
 
       setConversations((prev) => {
         const conv = prev.find((c) => normalizePhone(c.phone) === normalizePhone(phone));
@@ -120,30 +125,33 @@ export default function useWhatsAppInbox(businessId: string | undefined) {
     } catch {
       alert.error('Failed to load messages');
     } finally {
-      setLoadingMessages(false);
+      if (selectedPhoneRef.current === phone) setLoadingMessages(false);
     }
   }, []);
 
   const clearSelection = useCallback(() => {
+    selectedPhoneRef.current = null;
     setSelectedPhone(null);
     setMessages([]);
   }, []);
 
-  const sendReply = useCallback(async (message: string) => {
+  const sendReply = useCallback(async (reply: Parameters<typeof whatsappInboxService.sendManualReply>[2], requestId: string) => {
     const orgId = businessIdRef.current;
     const phone = selectedPhoneRef.current;
-    if (!orgId || !phone) return;
+    if (!orgId || !phone) return false;
 
     setSending(true);
     try {
-      const sent = await whatsappInboxService.sendManualReply(orgId, phone, message);
+      const sent = await whatsappInboxService.sendManualReply(orgId, phone, reply, requestId);
       const typed = sent as WhatsAppInboxMessage;
-      setMessages((prev) => appendMessageIfNew(prev, typed));
+      if (selectedPhoneRef.current === phone) setMessages((prev) => appendMessageIfNew(prev, typed));
       setConversations((prev) =>
         upsertConversation(prev, { ...typed, contactPhone: phone }),
       );
-    } catch {
-      alert.error('Failed to send message');
+      return true;
+    } catch (error) {
+      alert.error(error instanceof Error ? error.message : 'Failed to send message');
+      return false;
     } finally {
       setSending(false);
     }
@@ -183,7 +191,14 @@ export default function useWhatsAppInbox(businessId: string | undefined) {
   useEffect(() => {
     if (!businessId) return;
 
-    const socket = io(SOCKET_URL, { path: '/socket.io', transports: ['websocket', 'polling'] });
+    const token = getAccessToken();
+    if (!token) return;
+
+    const socket = io(SOCKET_URL, {
+      path: '/socket.io',
+      transports: ['websocket', 'polling'],
+      auth: { token },
+    });
 
     const onNewMessage = (msg: WhatsAppSocketMessage) => {
       const active = selectedPhoneRef.current;
@@ -208,7 +223,7 @@ export default function useWhatsAppInbox(businessId: string | undefined) {
         notifyIncomingMessage(msg, prefsRef.current, isActiveChat);
 
         if (isActiveChat && active) {
-          whatsappInboxService.markAsRead(businessId, active).catch(() => {});
+          whatsappInboxService.markAsRead(businessId, active, msg.id).catch(() => {});
         } else {
           setTotalUnread((n) => n + 1);
         }
@@ -225,6 +240,30 @@ export default function useWhatsAppInbox(businessId: string | undefined) {
       socket.off('new_whatsapp_message', onNewMessage);
       socket.disconnect();
     };
+  }, [businessId]);
+
+  useEffect(() => {
+    if (!businessId) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      if (document.hidden) return;
+      const phone = selectedPhoneRef.current;
+      const [meta, list, history] = await Promise.allSettled([
+        whatsappInboxService.getMeta(businessId), whatsappInboxService.getConversations(businessId),
+        phone ? whatsappInboxService.getMessages(businessId, phone) : Promise.resolve([]),
+      ]);
+      if (cancelled) return;
+      if (meta.status === 'fulfilled') setTotalUnread(meta.value.totalUnread);
+      if (list.status === 'fulfilled') setConversations(list.value);
+      if (phone && selectedPhoneRef.current === phone && history.status === 'fulfilled') {
+        setMessages(history.value as WhatsAppInboxMessage[]);
+        const latest = [...history.value].reverse().find(({ direction, status }) => direction === 'incoming' && status === 'received');
+        if (latest && list.status === 'fulfilled' && list.value.some((row) => normalizePhone(row.phone) === normalizePhone(phone) && row.unreadCount)) {
+          void whatsappInboxService.markAsRead(businessId, phone, latest.id).catch(() => {});
+        }
+      }
+    }, 8000);
+    return () => { cancelled = true; window.clearInterval(timer); };
   }, [businessId]);
 
   return {

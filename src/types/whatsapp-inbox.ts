@@ -12,7 +12,7 @@ export interface WhatsAppInboxMessage {
   to: string | null;
   body: string;
   direction: 'incoming' | 'outgoing';
-  status: 'received' | 'sent' | 'failed' | 'read';
+  status: 'received' | 'sent' | 'delivered' | 'failed' | 'read';
   autoReplied: boolean;
   aiModel: string | null;
   createdAt: string;
