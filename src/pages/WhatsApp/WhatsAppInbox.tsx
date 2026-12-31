@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useAuthRedux } from '../../hooks/useAuthRedux';
 import useWhatsAppInbox from '../../hooks/useWhatsAppInbox';
 import InboxHeader from '../../components/WhatsApp/InboxHeader';
@@ -6,10 +6,15 @@ import ContactList from '../../components/WhatsApp/ContactList';
 import ChatWindow from '../../components/WhatsApp/ChatWindow';
 import { MessageCircle } from 'lucide-react';
 
-const WhatsAppInboxPage: React.FC = () => {
-  const { user } = useAuthRedux();
+const WhatsAppInboxPage: React.FC<{ initialPhone?: string }> = ({ initialPhone }) => {
+  const { user, hasPermission } = useAuthRedux();
   const businessId = user?.businessId;
   const inbox = useWhatsAppInbox(businessId ?? undefined);
+  const selectConversation = inbox.selectConversation;
+
+  useEffect(() => {
+    if (initialPhone && /^\+?\d{6,15}$/.test(initialPhone)) void selectConversation(initialPhone);
+  }, [initialPhone, selectConversation]);
 
   const showMobileChat = Boolean(inbox.selectedPhone);
   const showMobileList = !showMobileChat;
@@ -58,7 +63,11 @@ const WhatsAppInboxPage: React.FC = () => {
         >
           {inbox.selectedPhone ? (
             <ChatWindow
+              key={inbox.selectedPhone}
               phone={inbox.selectedPhone}
+              businessId={businessId}
+              userId={user?.id}
+              canManage={user?.role?.name === 'ADMIN' || hasPermission('whatsapp.manage') || hasPermission('communication.manage')}
               messages={inbox.messages}
               orgMode={inbox.orgMode}
               onSendReply={inbox.sendReply}
